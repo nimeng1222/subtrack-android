@@ -155,6 +155,54 @@ class ServerTest(unittest.TestCase):
         # a device from another tenant may never be designated
         self.assertEqual(400, self.call("/v1/role", {"deviceId": "not-a-member", "expectedVersion": 1}, self.a)[0])
 
+    def test_revoke_clears_designated_reminder_role(self):
+        device_b = self.b["deviceId"]
+        self.assertEqual(200, self.call("/v1/role", {"deviceId": device_b, "expectedVersion": 0}, self.a)[0])
+        self.assertEqual(200, self.call("/v1/revoke", {"deviceId": device_b}, self.a)[0])
+        status, current = self.get("/v1/role", self.a)
+        self.assertEqual(200, status)
+        self.assertIsNone(current["deviceId"])
+        self.assertEqual(2, current["version"])
+
+    def test_envelope_op_id_and_ciphertext_bounds_aligned_with_android(self):
+        long_id = self.op(1)
+        long_id["opId"] = "a" * 128
+        self.assertEqual(200, self.call("/v1/ops", {"ops": [long_id]}, self.a)[0])
+
+        bad_chars = self.op(2)
+        bad_chars["opId"] = "invalid op id with spaces!"
+        self.assertEqual(400, self.call("/v1/ops", {"ops": [bad_chars]}, self.a)[0])
+
+        too_large = self.op(3)
+        too_large["envelope"]["ciphertext"] = base64.b64encode(os.urandom(49_169)).decode()
+        self.assertEqual(400, self.call("/v1/ops", {"ops": [too_large]}, self.a)[0])
+
+    def test_trusted_proxy_rate_limit_isolates_clients(self):
+        self.server.trust_proxy = True
+        self.server.requests.clear()
+        for _ in range(120):
+            req = urllib.request.Request(
+                self.url + "/v1/changes", None,
+                {"Authorization": "Bearer " + self.a["accessToken"], "X-Real-IP": "203.0.113.10"},
+            )
+            with urllib.request.urlopen(req, timeout=3) as r:
+                self.assertEqual(200, r.status)
+        # 121st request from same client IP is rate limited
+        req_blocked = urllib.request.Request(
+            self.url + "/v1/changes", None,
+            {"Authorization": "Bearer " + self.a["accessToken"], "X-Real-IP": "203.0.113.10"},
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req_blocked, timeout=3)
+        self.assertEqual(429, ctx.exception.code)
+        # Different client IP behind the same reverse proxy is unaffected
+        req_other = urllib.request.Request(
+            self.url + "/v1/changes", None,
+            {"Authorization": "Bearer " + self.a["accessToken"], "X-Real-IP": "203.0.113.11"},
+        )
+        with urllib.request.urlopen(req_other, timeout=3) as r:
+            self.assertEqual(200, r.status)
+
 
 
 if __name__ == "__main__":

@@ -22,18 +22,20 @@ object LedgerDigest {
         today: LocalDate,
         recentPaidMinor: Long?,
         monthPaidMinor: Long?,
+        fxConverted: Boolean = false,
     ): String {
         if (subscriptions.isEmpty()) return "本机台账：暂无订阅（用户还没有录入订阅）。"
-        val listed = subscriptions.sortedBy { it.nextChargeDate ?: LocalDate.MAX }.take(MAX_ITEMS)
+        val listed = subscriptions.sortedBy { it.currentChargeDate() ?: LocalDate.MAX }.take(MAX_ITEMS)
         val sb = StringBuilder()
         sb.append("本机台账（截至 ").append(today).append("，共 ").append(subscriptions.size).append(" 条）：\n")
         listed.forEach { sub ->
             sb.append("· ").append(sub.name)
                 .append("｜").append(priceText(sub))
                 .append("｜").append(cycleText(sub))
-            sub.nextChargeDate?.let { date ->
+            sub.currentChargeDate()?.let { date ->
                 val days = ChronoUnit.DAYS.between(today, date)
-                sb.append("｜下次 ").append(date)
+                val label = if (sub.status == SubscriptionStatus.TRIAL) "｜试用到期 " else "｜下次 "
+                sb.append(label).append(date)
                 sb.append(if (days >= 0) "（${days} 天后）" else "（已过 ${-days} 天，待确认）")
             }
             sb.append("｜").append(stateText(sub))
@@ -44,13 +46,21 @@ object LedgerDigest {
         }
         recentPaidMinor?.let { sb.append("近 90 天实付合计：").append(Money.format(it)).append('\n') }
         monthPaidMinor?.let { sb.append("本月已付：").append(Money.format(it)).append('\n') }
-        sb.append("注：金额是记账原币；非人民币条目未做折算，回答时不要把它们直接相加。")
+        if (fxConverted) {
+            sb.append("注：单条金额是记账原币；上方实付合计已按启用的汇率折算为人民币（缺少汇率的条目未计入合计）。")
+        } else {
+            sb.append("注：金额是记账原币；非人民币条目未做折算，回答时不要把它们直接相加。")
+        }
         return sb.toString()
     }
 
     private fun priceText(sub: Subscription): String {
-        val amount = runCatching { Money.format(sub.priceMinor) }.getOrDefault("${sub.priceMinor / 100.0}")
-        return if (sub.currency == "CNY") amount else "$amount ${sub.currency}"
+        val code = sub.currency.trim().uppercase()
+        if (code.isEmpty() || code == "CNY") {
+            return runCatching { Money.format(sub.priceMinor, "¥") }.getOrDefault("¥${sub.priceMinor / 100.0}")
+        }
+        val plain = runCatching { Money.format(sub.priceMinor, "") }.getOrDefault("${sub.priceMinor / 100.0}")
+        return "$code $plain"
     }
 
     private fun stateText(sub: Subscription): String = when (sub.status) {

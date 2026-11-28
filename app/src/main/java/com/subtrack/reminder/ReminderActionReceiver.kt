@@ -25,6 +25,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                container.awaitSyncReady()
                 container.awaitSettings()
                 val chargeDay = if (intent.hasExtra(AlarmReminderScheduler.EXTRA_CHARGE_DATE))
                     intent.getIntExtra(AlarmReminderScheduler.EXTRA_CHARGE_DATE, 0) else null

@@ -111,6 +111,7 @@ class AppContainer(context: Context) {
             today = today,
             recentPaidMinor = recent,
             monthPaidMinor = month,
+            fxConverted = fx != null,
         )
     }
 
@@ -122,7 +123,7 @@ class AppContainer(context: Context) {
     val widgetInputs get() = com.subtrack.widget.widgetInputs(repository.observeAll(), settingsState)
 
     val planner = ReminderPlanner(clock)
-    val scheduler = AlarmReminderScheduler(context)
+    val scheduler = AlarmReminderScheduler(context, clock)
     val reminderService = ReminderService(
         notifier = com.subtrack.reminder.NotificationNotifier(context.applicationContext),
         repository = repository,
@@ -209,7 +210,7 @@ class SubTrackApp : Application() {
             container.settingsStore.observe().collect { s ->
                 if (container.applySettings(s)) {
                     runCatching { container.reminderService.reconcile() }
-                    DailySweepScheduler.schedule(this@SubTrackApp, s.reminderTime)
+                    DailySweepScheduler.schedule(this@SubTrackApp, s.reminderTime, container.clock)
                 }
             }
         }
@@ -224,8 +225,6 @@ class SubTrackApp : Application() {
                 android.util.Log.e("SubTrackAutoRenew", "启动时自动续订补记失败", it)
             }
         }
-        // Q4: translate legacy (schema-4 prefs) unpublished edits into the persistent edit log once per install.
-        scope.launch { runCatching { container.syncService.migrateLegacyDisabledState() } }
         scope.launch { com.subtrack.network.AutoFxRefresh.run(container.settingsStore, container.clock) }
         // Both inputs wait for Loaded(settings); publication happens before the refresh can read it.
         scope.launch {

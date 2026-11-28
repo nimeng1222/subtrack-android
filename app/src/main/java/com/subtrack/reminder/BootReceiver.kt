@@ -17,8 +17,9 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                app.container.awaitSyncReady()
                 val settings = app.container.awaitSettings()
-                DailySweepScheduler.schedule(context, settings.reminderTime)
+                DailySweepScheduler.schedule(context, settings.reminderTime, app.container.clock)
                 // 恢复有效期次：七天补投窗口，同期每天最多一条；超窗节点显式过期。
                 app.container.reminderService.sweep()
             } finally {

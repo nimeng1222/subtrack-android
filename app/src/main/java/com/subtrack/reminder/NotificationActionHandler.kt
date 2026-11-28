@@ -5,10 +5,6 @@ import com.subtrack.domain.model.Subscription
 import com.subtrack.domain.model.SubscriptionStatus
 import com.subtrack.domain.repository.SubscriptionRepository
 import com.subtrack.domain.state.SubscriptionActions
-import java.time.LocalDate
-
-fun Subscription.currentChargeDate(): LocalDate? =
-    if (status == SubscriptionStatus.TRIAL) trialEndDate ?: nextChargeDate else nextChargeDate
 
 enum class NotificationAction { CONFIRM, SNOOZE, MUTE }
 

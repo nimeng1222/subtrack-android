@@ -118,7 +118,7 @@ internal fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 }
 
 @Composable
-internal fun PermissionBanner(onEnable: () -> Unit) {
+internal fun PermissionBanner(onEnable: () -> Unit, onDismiss: (() -> Unit)? = null) {
     GlassCard(corner = 18.dp, padding = PaddingValues(horizontal = 14.dp, vertical = 13.dp), alpha = 0.74f) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             CategoryBadge(R.drawable.ic_bell, Warning, 30.dp)
@@ -131,9 +131,16 @@ internal fun PermissionBanner(onEnable: () -> Unit) {
                     style = TextStyle(fontSize = 12.sp, color = InkSecondary),
                 )
             }
+            if (onDismiss != null) {
+                Text(
+                    "忽略",
+                    modifier = Modifier.clickable(onClick = onDismiss).padding(horizontal = 6.dp, vertical = 4.dp),
+                    style = TextStyle(fontSize = 13.sp, color = InkSecondary),
+                )
+            }
             Text(
                 "去开启",
-                modifier = Modifier.clickable(onClick = onEnable).padding(vertical = 4.dp),
+                modifier = Modifier.clickable(onClick = onEnable).padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
                 style = TextStyle(fontSize = 14.sp, color = Accent, fontWeight = FontWeight.Medium),
             )
         }
@@ -210,6 +217,7 @@ internal fun PendingSection(
     onConfirm: (Subscription) -> Unit,
     onCancel: (Subscription) -> Unit,
     onSnooze: (Subscription) -> Unit,
+    onOpenAll: (() -> Unit)? = null,
 ) {
     GlassCard(corner = 18.dp, padding = PaddingValues(0.dp), alpha = 0.78f) {
         Row(
@@ -225,23 +233,38 @@ internal fun PendingSection(
             Spacer(Modifier.weight(1f))
             Text("点条目处理", style = TextStyle(fontSize = 12.sp, color = InkSecondary))
         }
-        pending.take(3).forEachIndexed { index, sub ->
+        pending.take(3).forEachIndexed { _, sub ->
             InsetDivider(56)
             val overdue = (states[sub] as? SubscriptionDisplayState.PendingConfirm)?.overdueDays ?: 0
             Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).clickable { onOpen(sub) }) {
-                    Text(sub.name, style = TextStyle(fontSize = 15.sp, color = Ink), maxLines = 1)
+                    Text(sub.name, style = TextStyle(fontSize = 15.sp, color = Ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "已过期 $overdue 天 · ${Money.format(sub.priceMinor)}",
+                        "已过期 $overdue 天 · ${Money.formatCurrency(sub.priceMinor, sub.currency)}",
                         style = TextStyle(fontSize = 12.sp, color = Warning),
                     )
                 }
                 PendingAction("已续费") { onConfirm(sub) }
                 PendingAction("取消") { onCancel(sub) }
                 PendingAction("再说") { onSnooze(sub) }
+            }
+        }
+        if (pending.size > 3 && onOpenAll != null) {
+            InsetDivider(56)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenAll)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "查看全部 ${pending.size} 项待确认",
+                    style = TextStyle(fontSize = 13.sp, color = Accent, fontWeight = FontWeight.Medium),
+                )
             }
         }
     }
@@ -254,7 +277,7 @@ private fun PendingAction(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .padding(start = 6.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.9f))
+            .background(SubTrackTheme.colors.segmentBg)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         style = TextStyle(fontSize = 12.sp, color = Accent, fontWeight = FontWeight.Medium),

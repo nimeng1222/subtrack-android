@@ -104,11 +104,12 @@ object BackupCodec {
         subscriptions: List<Subscription>,
         payments: List<PaymentRecord> = emptyList(),
         settings: AppSettings? = null,
+        exportedAtUtcMillis: Long = System.currentTimeMillis(),
     ): String {
         val root = linkedMapOf<String, JsonValue>(
             "formatVersion" to JsonValue.Num(FORMAT_VERSION.toString()),
             "app" to JsonValue.Str(APP_NAME),
-            "exportedAtUtcMillis" to JsonValue.Num(System.currentTimeMillis().toString()),
+            "exportedAtUtcMillis" to JsonValue.Num(exportedAtUtcMillis.toString()),
             "subscriptions" to JsonValue.Arr(subscriptions.map { it.toJson() }),
             "payments" to JsonValue.Arr(payments.map { it.toJson() }),
             "settings" to (settings?.toJson() ?: JsonValue.Null),

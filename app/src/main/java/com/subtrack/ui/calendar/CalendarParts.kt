@@ -190,8 +190,14 @@ internal fun MonthSummary(month: YearMonth, bills: Map<LocalDate, BillingCalenda
 }
 
 @Composable
-internal fun DayDetail(date: LocalDate, subs: List<Subscription>, onOpen: (Subscription) -> Unit) {
+internal fun DayDetail(
+    date: LocalDate,
+    subs: List<Subscription>,
+    onOpen: (Subscription) -> Unit,
+    dayTotalMinor: Long? = null,
+) {
     val fmt = DateTimeFormatter.ofPattern("M月d日")
+    val headerTotal = dayTotalMinor ?: subs.sumMoney { it.priceMinor }
     GlassCard(corner = 20.dp, padding = PaddingValues(0.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
@@ -203,7 +209,7 @@ internal fun DayDetail(date: LocalDate, subs: List<Subscription>, onOpen: (Subsc
             )
             Spacer(Modifier.weight(1f))
             Text(
-                "${subs.size} 笔 · ${Money.format(subs.sumMoney { it.priceMinor })}",
+                "${subs.size} 笔 · ${Money.format(headerTotal)}",
                 style = TextStyle(fontSize = 12.sp, color = InkSecondary),
             )
         }
@@ -224,7 +230,7 @@ internal fun DayDetail(date: LocalDate, subs: List<Subscription>, onOpen: (Subsc
                         style = TextStyle(fontSize = 11.sp, color = InkSecondary),
                     )
                 }
-                AmountText(Money.format(sub.priceMinor), size = 15, color = Ink)
+                AmountText(Money.formatCurrency(sub.priceMinor, sub.currency), size = 15, color = Ink)
             }
         }
     }

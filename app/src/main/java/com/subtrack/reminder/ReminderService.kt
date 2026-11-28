@@ -137,7 +137,7 @@ class ReminderService(
         // Register retained rows too: cancelling an old alarm must not leave its retained row asleep.
         reminderDao.pendingFor(sub.id).filter { it.kind == ReminderKind.ONSET.name }.forEach { row ->
             scheduler.schedule(row.id.toInt(), row.fireAtUtcMillis, sub.name,
-                "${Money.format(sub.priceMinor)} · ${sub.cycle.label()}", sub.id,
+                "${Money.formatCurrency(sub.priceMinor, sub.currency)} · ${sub.cycle.label()}", sub.id,
                 row.chargeDateEpochDay, row.id.toInt(), row.id)
         }
     }
@@ -149,6 +149,7 @@ class ReminderService(
      */
     suspend fun scheduleSnoozeTomorrow(sub: Subscription) {
         awaitSettings()
+        if (!shouldSchedule()) return
         mutex.withLock {
             val current = repository.get(sub.id) ?: return
             if (current != sub || current.isDeleted || current.status !in listOf(SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL) ||
@@ -187,6 +188,7 @@ class ReminderService(
      */
     suspend fun sweep() {
         awaitSettings()
+        if (!shouldSchedule()) { cancelAllLocked(); return }
         mutex.withLock {
             fireDue()
             repository.observeAll().first().forEach { replanLocked(it) }
@@ -198,6 +200,7 @@ class ReminderService(
     /** Exact and legacy triggers share the same database claim and recovery policy as sweeps. */
     suspend fun deliverExact(reminderRowId: Long) {
         awaitSettings()
+        if (!shouldSchedule()) return
         mutex.withLock {
             val row = reminderDao.byId(reminderRowId) ?: return
             deliverRows(listOf(row))
@@ -206,6 +209,7 @@ class ReminderService(
 
     suspend fun deliverLegacy(subscriptionId: String, chargeDay: Int) {
         awaitSettings()
+        if (!shouldSchedule()) return
         mutex.withLock {
             val sub = repository.get(subscriptionId)?.let { normalizeLegacySnooze(it) } ?: return
             if (sub.currentChargeDate()?.toEpochDay() != chargeDay.toLong() || sub.isDeleted) return
@@ -231,7 +235,7 @@ class ReminderService(
         val sub = repository.observeAll().first().firstOrNull()
         notifier.show(
             title = "测试提醒",
-            body = sub?.let { "如果你看到这条，提醒功能正常（示例：${it.name} ${Money.format(it.priceMinor)}）" }
+            body = sub?.let { "如果你看到这条，提醒功能正常（示例：${it.name} ${Money.formatCurrency(it.priceMinor, it.currency)}）" }
                 ?: "如果你看到这条，提醒功能正常",
             // 用哨兵 id 而不是真实订阅 id：测试通知上的「已续费/明天再说/不再提醒」
             // 绝不能改动真实数据。用户点它只是为了验证通知能弹出来，
@@ -338,17 +342,29 @@ class ReminderService(
     private fun fireAtMillis(date: LocalDate, time: java.time.LocalTime): Long =
         date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-    private fun notificationTitle(sub: Subscription, offsetDays: Int, kind: ReminderKind): String = when (kind) {
-        ReminderKind.ONSET -> "${sub.name} 今天到期"
-        ReminderKind.ADVANCE -> if (offsetDays > 0) "${sub.name} 还有 $offsetDays 天到期" else "${sub.name} 今天到期"
-        ReminderKind.FOLLOW_UP -> "${sub.name} 已过期 $offsetDays 天"
-        ReminderKind.SNOOZE -> "${sub.name} 待确认"
+    private fun notificationTitle(sub: Subscription, offsetDays: Int, kind: ReminderKind): String {
+        val trial = sub.status == SubscriptionStatus.TRIAL
+        return when (kind) {
+            ReminderKind.ONSET -> if (trial) "${sub.name} 试用今天到期" else "${sub.name} 今天到期"
+            ReminderKind.ADVANCE -> when {
+                trial && offsetDays > 0 -> "${sub.name} 试用还有 $offsetDays 天到期"
+                trial -> "${sub.name} 试用今天到期"
+                offsetDays > 0 -> "${sub.name} 还有 $offsetDays 天到期"
+                else -> "${sub.name} 今天到期"
+            }
+            ReminderKind.FOLLOW_UP -> if (trial) "${sub.name} 试用已到期 $offsetDays 天" else "${sub.name} 已过期 $offsetDays 天"
+            ReminderKind.SNOOZE -> "${sub.name} 待确认"
+        }
     }
 
-    private fun notificationBody(sub: Subscription, kind: ReminderKind): String = when (kind) {
-        ReminderKind.FOLLOW_UP -> "${Money.format(sub.priceMinor)} 可能已扣，点开确认"
-        ReminderKind.SNOOZE -> "昨天你说今天再说：${Money.format(sub.priceMinor)} 待确认"
-        else -> "${Money.format(sub.priceMinor)} · ${sub.cycle.label()}"
+    private fun notificationBody(sub: Subscription, kind: ReminderKind): String {
+        val price = Money.formatCurrency(sub.priceMinor, sub.currency)
+        val trial = sub.status == SubscriptionStatus.TRIAL
+        return when (kind) {
+            ReminderKind.FOLLOW_UP -> if (trial) "试用已到期，转正将扣 $price，点开确认" else "$price 可能已扣，点开确认"
+            ReminderKind.SNOOZE -> "昨天你说今天再说：$price 待确认"
+            else -> if (trial) "试用到期将转正扣 $price · ${sub.cycle.label()}" else "$price · ${sub.cycle.label()}"
+        }
     }
 
     companion object {

@@ -128,7 +128,7 @@ internal fun SecuritySettingsScreen(
             SettingsHelp("帮助：本地优先与发送范围") {
                 SettingsParagraph("所有记账、统计、提醒与备份都在本机完成，断网可用。")
                 SettingsParagraph("联网能力逐项开关：在线模板、在线汇率、AI 分析、价格检索、检查更新各自独立，关掉一项不影响其他项。")
-                SettingsParagraph("AI 分析只发送你在确认框里核对过的字段；粘贴的原文与台账不会自动上传。")
+                SettingsParagraph("AI 助手仅在您主动提问并涉及本机台账（或模型按需调用「读取台账」）时，向您配置的模型发送台账摘要（不含备注、链接、密钥与备份）；读取台账后本轮即停止联网，防止网页内容套取台账。对话记录仅存本机。")
                 SettingsParagraph("清除本机密钥不会撤销服务端的会话或设备授权——远端撤销要在同步管理页对具体设备执行。")
             }
         }

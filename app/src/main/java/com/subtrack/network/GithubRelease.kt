@@ -71,11 +71,12 @@ object GithubRelease {
         val versionName = Regex("^v?(\\d+(?:\\.\\d+){1,3})$").find(tag)?.groupValues?.get(1)
             ?: error("发布 tag 不是版本号：$tag")
         val assets = (root.fields["assets"] as? JsonValue.Arr)?.items.orEmpty().mapNotNull { it as? JsonValue.Obj }
+        val versionToken = Regex.escape(versionName)
+        val assetPattern = Regex("(?i)^subtrack[-_](?:.*[-_])?v?$versionToken[-_](\\d+)\\.apk$")
         val candidates = assets.mapNotNull { asset ->
             val name = (asset.fields["name"] as? JsonValue.Str)?.value ?: return@mapNotNull null
-            val match = Regex("(?i)^subtrack[-_].*-(\\d+)\\.apk$").find(name) ?: return@mapNotNull null
+            val match = assetPattern.find(name) ?: return@mapNotNull null
             val code = match.groupValues[1].toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
-            if (!name.contains(versionName)) return@mapNotNull null
             val url = (asset.fields["browser_download_url"] as? JsonValue.Str)?.value ?: return@mapNotNull null
             val size = (asset.fields["size"] as? JsonValue.Num)?.raw?.toLongOrNull() ?: return@mapNotNull null
             ReleaseAsset(name, code, url, size, (asset.fields["digest"] as? JsonValue.Str)?.value)

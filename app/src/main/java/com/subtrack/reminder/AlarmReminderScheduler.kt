@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.subtrack.core.time.AppClock
+import com.subtrack.core.time.DeviceClock
 
 /**
  * 系统闹钟的调度抽象。抽接口不是过度设计：ReminderService 的重排/撤销逻辑
@@ -26,7 +28,10 @@ interface ReminderScheduler {
     fun cancel(reminderId: Int)
 }
 
-class AlarmReminderScheduler(private val context: Context) : ReminderScheduler {
+class AlarmReminderScheduler(
+    private val context: Context,
+    private val clock: AppClock = DeviceClock,
+) : ReminderScheduler {
 
     override fun schedule(
         reminderId: Int,
@@ -38,7 +43,7 @@ class AlarmReminderScheduler(private val context: Context) : ReminderScheduler {
         notificationId: Int,
         reminderRowId: Long,
     ) {
-        if (fireAtMillis <= System.currentTimeMillis()) return
+        if (fireAtMillis <= clock.nowMillis()) return
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(EXTRA_TITLE, title)

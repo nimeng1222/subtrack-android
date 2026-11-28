@@ -144,9 +144,56 @@ object SubscriptionActions {
         toast = "已暂停，不再提醒也不再计入月均",
     )
 
-    /** AC-50：试用转正。转 ACTIVE 并按周期滚动，同时写一笔流水。 */
+    /** AC-50：试用转正。转 ACTIVE 并按周期滚动，同时写一笔（或逾期多期）流水；一次性买断转正后结项。 */
     fun convertTrial(sub: Subscription, today: LocalDate): Outcome {
         val chargeDate = sub.trialEndDate ?: sub.nextChargeDate ?: today
+        if (sub.cycle == com.subtrack.domain.model.BillingCycleType.ONE_TIME) {
+            return Outcome(
+                expected = sub,
+                subscription = sub.copy(
+                    status = SubscriptionStatus.EXPIRED,
+                    nextChargeDate = null,
+                    trialEndDate = null,
+                ),
+                payments = listOf(
+                    PaymentRecord(
+                        id = UUID.randomUUID().toString(),
+                        subscriptionId = sub.id,
+                        paidAt = chargeDate,
+                        amountMinor = sub.priceMinor,
+                        currency = sub.currency,
+                    ),
+                ),
+                toast = "已转正",
+            )
+        }
+        if (!chargeDate.isAfter(today)) {
+            val result = RenewalEngine.confirm(
+                anchor = sub.anchorDate,
+                type = sub.cycle,
+                customDays = sub.customCycleDays,
+                fromChargeDate = chargeDate,
+                today = today,
+            )
+            return Outcome(
+                expected = sub,
+                subscription = sub.copy(
+                    status = SubscriptionStatus.ACTIVE,
+                    nextChargeDate = result.nextChargeDate,
+                    trialEndDate = null,
+                ),
+                payments = result.credits.map { date ->
+                    PaymentRecord(
+                        id = UUID.randomUUID().toString(),
+                        subscriptionId = sub.id,
+                        paidAt = date,
+                        amountMinor = sub.priceMinor,
+                        currency = sub.currency,
+                    )
+                },
+                toast = if (result.advancedMultiple) "已转正并推进 ${result.periodsAdvanced} 期" else "已转正",
+            )
+        }
         val next = CycleEngine.nextOccurrenceAfter(
             sub.anchorDate, sub.cycle, sub.customCycleDays, chargeDate,
         ) ?: chargeDate.plusMonths(1)

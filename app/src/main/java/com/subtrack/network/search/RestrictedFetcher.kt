@@ -66,6 +66,7 @@ object UrlSafety {
         if (bytes.size == 4) {
             val b0 = bytes[0].toInt() and 0xff
             val b1 = bytes[1].toInt() and 0xff
+            val b2 = bytes[2].toInt() and 0xff
             if (b0 == 0) return true                       // 0.0.0.0/8
             if (b0 == 100 && b1 in 64..127) return true    // 100.64.0.0/10 CGNAT
             if (b0 == 169 && b1 == 254) return true        // 169.254.0.0/16 link-local / metadata
@@ -73,6 +74,11 @@ object UrlSafety {
             if (b0 == 10) return true                      // 10.0.0.0/8
             if (b0 == 172 && b1 in 16..31) return true     // 172.16.0.0/12
             if (b0 == 192 && b1 == 168) return true        // 192.168.0.0/16
+            if (b0 == 192 && b1 == 0 && (b2 == 0 || b2 == 2)) return true // 192.0.0.0/24 & TEST-NET-1
+            if (b0 == 198 && (b1 == 18 || b1 == 19)) return true          // 198.18.0.0/15 benchmark
+            if (b0 == 198 && b1 == 51 && b2 == 100) return true           // 198.51.100.0/24 TEST-NET-2
+            if (b0 == 203 && b1 == 0 && b2 == 113) return true            // 203.0.113.0/24 TEST-NET-3
+            if (b0 >= 240) return true                     // 240.0.0.0/4 reserved & 255.255.255.255
         } else if (bytes.size == 16) {
             val b0 = bytes[0].toInt() and 0xff
             if ((b0 and 0xfe) == 0xfc) return true         // fc00::/7 unique local
@@ -80,6 +86,11 @@ object UrlSafety {
             val v4Mapped = (0 until 10).all { bytes[it] == 0.toByte() } &&
                 (bytes[10].toInt() and 0xff) == 0xff && (bytes[11].toInt() and 0xff) == 0xff
             if (v4Mapped) return isBlockedAddress(InetAddress.getByAddress(byteArrayOf(bytes[12], bytes[13], bytes[14], bytes[15])))
+            // RFC 6052 NAT64 well-known prefix 64:ff9b::/96 embeds IPv4 in the last 32 bits.
+            val nat64 = (bytes[0].toInt() and 0xff) == 0x00 && (bytes[1].toInt() and 0xff) == 0x64 &&
+                (bytes[2].toInt() and 0xff) == 0xff && (bytes[3].toInt() and 0xff) == 0x9b &&
+                (4 until 12).all { bytes[it] == 0.toByte() }
+            if (nat64) return isBlockedAddress(InetAddress.getByAddress(byteArrayOf(bytes[12], bytes[13], bytes[14], bytes[15])))
         }
         return false
     }
@@ -131,6 +142,7 @@ class RestrictedFetcher(
     private val dial: AddressDialer = DefaultAddressDialer,
 ) {
     data class Resource(val url: String, val body: String, val retrievedAtMillis: Long, val contentType: String?)
+    data class RawResource(val url: String, val bytes: ByteArray, val retrievedAtMillis: Long, val contentType: String?)
 
     /**
      * [headers] are only for the *configured service* request (e.g. a search API token). They are never logged, never
@@ -142,6 +154,16 @@ class RestrictedFetcher(
         timeoutMillis: Long = defaultTimeoutMillis,
         headers: Map<String, String> = emptyMap(),
     ): Resource {
+        val raw = fetchRaw(rawUrl, maxBytes, timeoutMillis, headers)
+        return Resource(raw.url, raw.bytes.toString(Charsets.UTF_8), raw.retrievedAtMillis, raw.contentType)
+    }
+
+    suspend fun fetchRaw(
+        rawUrl: String,
+        maxBytes: Int = defaultMaxBytes,
+        timeoutMillis: Long = defaultTimeoutMillis,
+        headers: Map<String, String> = emptyMap(),
+    ): RawResource {
         require(maxBytes in 1..1_048_576) { "响应上限无效" }
         require(timeoutMillis in 100..60_000) { "超时设置无效" }
         require(headers.size <= 8 && headers.all { (name, value) ->
@@ -198,7 +220,7 @@ class RestrictedFetcher(
         deadline: Long,
         headers: Map<String, String>,
         socketRef: java.util.concurrent.atomic.AtomicReference<Socket?>,
-    ): Resource {
+    ): RawResource {
         // F6: one resolution; the validated address set is what gets dialed. A later DNS answer cannot redirect the
         // connection to a private address because nothing resolves again after this point.
         val target = UrlSafety.resolve(rawUrl, debug, resolver)
@@ -228,7 +250,7 @@ class RestrictedFetcher(
         deadline: Long,
         headers: Map<String, String>,
         socketRef: java.util.concurrent.atomic.AtomicReference<Socket?>,
-    ): Resource {
+    ): RawResource {
         fun remainingMillis(): Long {
             val left = (deadline - System.nanoTime()) / 1_000_000L
             require(left > 0) { "总超时已到" }
@@ -268,7 +290,9 @@ class RestrictedFetcher(
                 if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) {
                     append("Accept: text/html,application/json;q=0.9\r\n")
                 }
-                append("User-Agent: SubTrack/1.4 (restricted-fetch)\r\n")
+                if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                    append("User-Agent: SubTrack/1.4 (restricted-fetch)\r\n")
+                }
                 headers.forEach { (name, value) -> append(name).append(": ").append(value).append("\r\n") }
                 append("Connection: close\r\n\r\n")
             }
@@ -295,14 +319,19 @@ class RestrictedFetcher(
                 val name = line.substring(0, idx).trim().lowercase()
                 val value = line.substring(idx + 1).trim()
                 when (name) {
-                    "content-length" -> contentLength = value.toLongOrNull() ?: throw IllegalStateException("Content-Length 无效")
+                    "content-length" -> {
+                        val parsed = value.toLongOrNull() ?: throw IllegalStateException("Content-Length 无效")
+                        require(parsed >= 0) { "Content-Length 无效" }
+                        require(contentLength < 0 || contentLength == parsed) { "重复且冲突的 Content-Length" }
+                        contentLength = parsed
+                    }
                     "transfer-encoding" -> if (value.contains("chunked", ignoreCase = true)) chunked = true
                     "content-type" -> contentType = value
                 }
             }
             if (contentLength > maxBytes) throw IllegalArgumentException("响应超过上限")
             val body = if (chunked) readChunked(input, maxBytes, deadline) else readFixed(input, contentLength, maxBytes, deadline)
-            return Resource(uri.toString(), body.toString(Charsets.UTF_8), System.currentTimeMillis(), contentType)
+            return RawResource(uri.toString(), body, System.currentTimeMillis(), contentType)
         } finally {
             runCatching { socket.close() }
         }
@@ -352,6 +381,7 @@ class RestrictedFetcher(
             require((deadline - System.nanoTime()) > 0) { "总超时已到" }
             val header = readLine(input, 1024) ?: throw IllegalStateException("分块响应不完整")
             val size = header.substringBefore(';').trim().toIntOrNull(16) ?: throw IllegalStateException("分块长度无效")
+            require(size >= 0) { "分块长度无效" }
             if (size == 0) {
                 // consume trailers
                 while (true) {
@@ -362,7 +392,7 @@ class RestrictedFetcher(
                 }
                 return out.toByteArray()
             }
-            require(out.size() + size <= maxBytes) { "响应超过上限" }
+            require(out.size().toLong() + size.toLong() <= maxBytes.toLong()) { "响应超过上限" }
             val chunk = ByteArray(size)
             var read = 0
             while (read < size) {

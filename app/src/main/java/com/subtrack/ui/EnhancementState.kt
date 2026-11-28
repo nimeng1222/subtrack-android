@@ -37,25 +37,34 @@ fun rememberEnhancementState(
     stats: StatsEngine.Snapshot,
     monthSpentMinor: Long,
     lastPaidAmounts: Map<String, Long>,
-): EnhancementState = remember(subscriptions, settings, today, stats, monthSpentMinor, lastPaidAmounts) {
+    monthUpcomingMinor: Long = stats.dueThisMonthMinor,
+    lastPaidDetails: Map<String, Pair<Long, String>>? = null,
+): EnhancementState = remember(
+    subscriptions, settings, today, stats, monthSpentMinor, monthUpcomingMinor, lastPaidAmounts, lastPaidDetails,
+) {
+    val fx = if (settings.multiCurrencyEnabled) settings.effectiveFxRates else null
     val budget = if (settings.monthlyBudgetMinor != null) {
         BudgetWatch.status(
             budgetMinor = settings.monthlyBudgetMinor,
             monthSpentMinor = monthSpentMinor,
-            monthUpcomingMinor = stats.dueThisMonthMinor,
+            monthUpcomingMinor = monthUpcomingMinor,
         )
     } else {
         null
     }
 
     val priceChanges = if (settings.priceWatchEnabled) {
-        PriceWatch.detect(subscriptions, lastPaidAmounts)
+        if (lastPaidDetails != null) {
+            PriceWatch.detectWithCurrency(subscriptions, lastPaidDetails)
+        } else {
+            PriceWatch.detect(subscriptions, lastPaidAmounts)
+        }
     } else {
         emptyList()
     }
 
     val health = if (settings.healthCheckEnabled) {
-        SubscriptionHealth.findings(subscriptions, today, stats.forecastMonthlyMinor)
+        SubscriptionHealth.findings(subscriptions, today, stats.forecastMonthlyMinor, fx)
     } else {
         emptyList()
     }
@@ -77,6 +86,29 @@ fun rememberEnhancementState(
             null
         },
     )
+}
+
+/**
+ * 只在"涨价预警"开启时才去查最近支付金额与币种。
+ */
+@Composable
+fun rememberLastPaidDetails(
+    container: com.subtrack.AppContainer,
+    enabled: Boolean,
+    subscriptions: List<Subscription>,
+    refreshKey: Int,
+): Map<String, Pair<Long, String>> {
+    val state = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<Map<String, Pair<Long, String>>>(emptyMap())
+    }
+    androidx.compose.runtime.LaunchedEffect(enabled, subscriptions, refreshKey) {
+        state.value = if (enabled) {
+            runCatching { container.repository.lastPaidDetails() }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+    }
+    return state.value
 }
 
 /**

@@ -3,6 +3,7 @@ services:
     build: .
     environment:
       SUBTRACK_SETUP_TOKEN: ${SUBTRACK_SETUP_TOKEN:?Set a random 32+ character initialization token}
+      SUBTRACK_TRUST_PROXY: "1"
     volumes:
       - ledger:/data
     restart: unless-stopped
@@ -16,6 +17,7 @@ services:
     environment:
       SUBTRACK_HOST: ${SUBTRACK_HOST:?Set your HTTPS hostname}
     ports:
+      - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

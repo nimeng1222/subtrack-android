@@ -67,12 +67,12 @@ class SettingsStore(private val context: Context) {
 
     private fun decode(prefs: androidx.datastore.preferences.core.Preferences): AppSettings =
         AppSettings(
-            defaultReminderOffsets = prefs[keyOffsets]
-                ?.split(",")
-                ?.mapNotNull { it.trim().toIntOrNull() }
-                ?.let { AppSettings.sanitizeOffsets(it) }
-                ?.takeIf { it.isNotEmpty() }
-                ?: AppSettings().defaultReminderOffsets,
+            defaultReminderOffsets = when (val raw = prefs[keyOffsets]) {
+                null -> AppSettings().defaultReminderOffsets
+                else -> AppSettings.sanitizeOffsets(
+                    raw.split(",").mapNotNull { it.trim().toIntOrNull() },
+                )
+            },
             reminderTime = prefs[keyTime]
                 ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
                 ?: LocalTime.of(9, 0),

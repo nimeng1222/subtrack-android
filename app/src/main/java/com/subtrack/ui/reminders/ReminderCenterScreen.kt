@@ -1,6 +1,8 @@
 package com.subtrack.ui.reminders
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,11 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -64,10 +68,10 @@ fun ReminderCenterScreen(
     val upcoming = subscriptions
         .filter { states[it] == SubscriptionDisplayState.Active || states[it] == SubscriptionDisplayState.Trial }
         .filter { sub ->
-            val next = sub.nextChargeDate ?: return@filter false
+            val next = sub.currentChargeDate() ?: return@filter false
             !next.isBefore(today) && ChronoUnit.DAYS.between(today, next) <= 7
         }
-        .sortedBy { it.nextChargeDate }
+        .sortedBy { it.currentChargeDate() }
 
     AmbientBackground {
         Box(Modifier.fillMaxSize()) {
@@ -157,24 +161,54 @@ private fun ReminderRow(
     onMute: (Subscription) -> Unit,
 ) {
     val category = Categories.of(sub.categoryId)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onOpen(sub) }
-            .padding(start = 12.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryBadge(category.iconRes, category.color, 30.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(sub.name, style = TextStyle(fontSize = 17.sp, lineHeight = 21.sp, color = Ink))
-            Text(
-                "${cycleLabel(sub.cycle)} · ${relativeLabel(sub.nextChargeDate, today)}",
-                style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = if (pending) Warning else InkSecondary),
-            )
+    val palette = com.subtrack.ui.theme.SubTrackTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onOpen(sub) }
+                .padding(start = 12.dp, end = 14.dp, top = 11.dp, bottom = if (pending) 6.dp else 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CategoryBadge(category.iconRes, category.color, 30.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(sub.name, style = TextStyle(fontSize = 17.sp, lineHeight = 21.sp, color = Ink))
+                Text(
+                    "${cycleLabel(sub.cycle)} · ${relativeLabel(sub.currentChargeDate(), today)}",
+                    style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = if (pending) Warning else InkSecondary),
+                )
+            }
+            AmountText(Money.formatCurrency(sub.priceMinor, sub.currency), size = 17, color = Ink)
+            Spacer(Modifier.width(7.dp))
+            ChevronIcon()
         }
-        AmountText(Money.format(sub.priceMinor), size = 17, color = Ink)
-        Spacer(Modifier.width(7.dp))
-        ChevronIcon()
+        if (pending) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 54.dp, end = 14.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "明天再说",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.segmentBg)
+                        .clickable { onSnooze(sub) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = TextStyle(fontSize = 12.sp, color = Accent, fontWeight = FontWeight.Medium),
+                )
+                Text(
+                    "本期不再提醒",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.segmentBg)
+                        .clickable { onMute(sub) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = TextStyle(fontSize = 12.sp, color = InkSecondary, fontWeight = FontWeight.Medium),
+                )
+            }
+        }
     }
 }

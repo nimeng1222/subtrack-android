@@ -27,7 +27,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
+import androidx.glance.color.ColorProvider
 import com.subtrack.MainActivity
 import com.subtrack.SubTrackApp
 import com.subtrack.core.money.Money
@@ -90,7 +90,7 @@ class SubTrackWidget : GlanceAppWidget() {
             val (monthly, annual) = input.amounts()
             val today = container.clock.today()
             val upcoming = input.subscriptions.filter { it.isForecastIncluded }
-                .mapNotNull { sub -> sub.nextChargeDate?.let { sub to it } }
+                .mapNotNull { sub -> sub.currentChargeDate()?.let { sub to it } }
                 .filter { (_, day) -> !day.isBefore(today) }.sortedBy { (_, day) -> day }.take(3)
             WidgetContent(context, monthly, annual, upcoming, today)
         }
@@ -107,12 +107,15 @@ class SubTrackWidget : GlanceAppWidget() {
         val openApp = androidx.glance.appwidget.action.actionStartActivity(
             Intent(context, MainActivity::class.java),
         )
+        val surfaceColor = ColorProvider(day = Color(0xFFF7F9FC), night = Color(0xFF16181D))
+        val inkPrimary = ColorProvider(day = Color(0xFF0B0F14), night = Color(0xFFF3F5F8))
+        val inkSecondary = ColorProvider(day = Color(0xFF86868B), night = Color(0xFFA0A5B1))
 
         GlanceTheme {
             Row(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(Color(0xFFF7F9FC))
+                    .background(surfaceColor)
                     .clickable(openApp)
                     .padding(14.dp),
                 verticalAlignment = Alignment.Vertical.Top,
@@ -121,7 +124,7 @@ class SubTrackWidget : GlanceAppWidget() {
                 Column(modifier = GlanceModifier.width(104.dp)) {
                     Text(
                         "预计月均",
-                        style = TextStyle(fontSize = 11.sp, color = ColorProvider(Color(0xFF86868B))),
+                        style = TextStyle(fontSize = 11.sp, color = inkSecondary),
                     )
                     Spacer(GlanceModifier.height(3.dp))
                     Text(
@@ -129,14 +132,14 @@ class SubTrackWidget : GlanceAppWidget() {
                         style = TextStyle(
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ColorProvider(Color(0xFF0B0F14)),
+                            color = inkPrimary,
                         ),
                     )
                     Spacer(GlanceModifier.height(6.dp))
                     Text(
                         "年度 ${Money.format(annual)}",
                         maxLines = 1,
-                        style = TextStyle(fontSize = 10.sp, color = ColorProvider(Color(0xFF86868B))),
+                        style = TextStyle(fontSize = 10.sp, color = inkSecondary),
                     )
                 }
 
@@ -146,13 +149,13 @@ class SubTrackWidget : GlanceAppWidget() {
                 Column(modifier = GlanceModifier.fillMaxWidth()) {
                     Text(
                         "近期到期",
-                        style = TextStyle(fontSize = 11.sp, color = ColorProvider(Color(0xFF86868B))),
+                        style = TextStyle(fontSize = 11.sp, color = inkSecondary),
                     )
                     Spacer(GlanceModifier.height(5.dp))
                     if (upcoming.isEmpty()) {
                         Text(
                             "暂无待扣",
-                            style = TextStyle(fontSize = 12.sp, color = ColorProvider(Color(0xFF86868B))),
+                            style = TextStyle(fontSize = 12.sp, color = inkSecondary),
                         )
                     } else {
                         upcoming.forEach { (sub, date) ->
@@ -165,13 +168,13 @@ class SubTrackWidget : GlanceAppWidget() {
                                     maxLines = 1,
                                     style = TextStyle(
                                         fontSize = 12.sp,
-                                        color = ColorProvider(Color(0xFF0B0F14)),
+                                        color = inkPrimary,
                                     ),
                                     modifier = GlanceModifier.defaultWeight(),
                                 )
                                 Text(
                                     shortDate(date, today),
-                                    style = TextStyle(fontSize = 11.sp, color = ColorProvider(Color(0xFF86868B))),
+                                    style = TextStyle(fontSize = 11.sp, color = inkSecondary),
                                 )
                             }
                         }

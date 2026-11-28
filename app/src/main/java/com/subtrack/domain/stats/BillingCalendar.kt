@@ -22,56 +22,51 @@ object BillingCalendar {
     data class DayBill(
         val date: LocalDate,
         val subscriptions: List<Subscription>,
+        private val convertedTotalMinor: Long? = null,
     ) {
-        val totalMinor: Long get() = subscriptions.sumMoney { it.priceMinor }
+        val totalMinor: Long get() = convertedTotalMinor ?: subscriptions.sumMoney { it.priceMinor }
         val count: Int get() = subscriptions.size
     }
 
     /**
      * 生成 [year] 全年的按日账单，只包含**有扣费**的日期（稀疏表）。
-     *
-     * @param projected true 表示按当前订阅预测未来（未来日期也能算），
-     *   false 表示只看已过去的日子——两者实际上是同一套推算，
-     *   区别只在调用方怎么用，所以这里不区分。
      */
     fun year(
         subs: List<Subscription>,
         year: Int,
+        fxRates: Map<String, Long>? = null,
     ): Map<LocalDate, DayBill> {
         val start = LocalDate.of(year, 1, 1)
         val end = LocalDate.of(year, 12, 31)
-        return range(subs, start, end)
+        return range(subs, start, end, fxRates)
     }
 
     fun month(
         subs: List<Subscription>,
         yearMonth: YearMonth,
-    ): Map<LocalDate, DayBill> = range(subs, yearMonth.atDay(1), yearMonth.atEndOfMonth())
+        fxRates: Map<String, Long>? = null,
+    ): Map<LocalDate, DayBill> = range(subs, yearMonth.atDay(1), yearMonth.atEndOfMonth(), fxRates)
 
     private fun range(
         subs: List<Subscription>,
         start: LocalDate,
         end: LocalDate,
+        fxRates: Map<String, Long>?,
     ): Map<LocalDate, DayBill> {
         val buckets = LinkedHashMap<LocalDate, MutableList<Subscription>>()
 
         subs.filter { it.isForecastIncluded }.forEach { sub ->
             // 一次性买断不进入"未来扣费"的日历，它只在买断当天算一次
             if (sub.cycle == com.subtrack.domain.model.BillingCycleType.ONE_TIME) {
-                val d = sub.nextChargeDate ?: sub.anchorDate
+                val d = sub.currentChargeDate() ?: sub.anchorDate
                 if (!d.isBefore(start) && !d.isAfter(end)) {
                     buckets.getOrPut(d) { mutableListOf() } += sub
                 }
                 return@forEach
             }
 
-            // 用 nextChargeDate 作为"游标"向前后展开，而不是从 anchor 起算。
-            //
-            // 为什么不从 anchor 起算：anchor 只定义"几号扣"这个模式，用户随时可以手动
-            // 改下次到期日（编辑页允许），此时 anchor 与真实扣费日会脱节。
-            // 若从 anchor 推，日历会显示 26 号，而列表显示 24 号——同一条订阅两处不一致。
-            // 所以以真实游标为基准，向前回溯到窗口起点、向后推进到窗口终点。
-            val cursor = sub.nextChargeDate ?: sub.anchorDate
+            // 用当前周期游标向前后展开，而不是从 anchor 起算。
+            val cursor = sub.currentChargeDate() ?: sub.anchorDate
             val dates = ArrayList<LocalDate>()
 
             // 向后：从游标推进到窗口结束
@@ -85,9 +80,7 @@ object BillingCalendar {
             }
 
             // 向前：从游标回溯到窗口开始（历史月份要看得到）。
-            //
-            // 关键约束：回溯**必须止步于 anchor**——订阅在锚点之前根本不存在，
-            // 把那段算进来会凭空给过去几个月造出扣费（趋势图会出现"订阅还没买就有支出"）。
+            // 关键约束：回溯必须止步于 anchor——订阅在锚点之前根本不存在。
             var back = CycleEngine.previousOccurrenceBefore(
                 sub.anchorDate, sub.cycle, sub.customCycleDays, cursor,
             )
@@ -101,9 +94,6 @@ object BillingCalendar {
                 )
             }
 
-            // 统一按窗口过滤 + 去重。
-            // 不能依赖各分支各自判断边界：向前回溯时很容易漏判上界，
-            // 结果 month(2026-05) 把 9 月、10 月的账单也返回了（真实踩过）。
             dates.asSequence()
                 .filter { !it.isBefore(start) && !it.isAfter(end) }
                 .distinct()
@@ -112,15 +102,29 @@ object BillingCalendar {
 
         return buckets
             .toSortedMap()
-            .mapValues { (date, list) -> DayBill(date, list.sortedBy { it.name }) }
+            .mapValues { (date, list) ->
+                val sorted = list.sortedBy { it.name }
+                val total = if (fxRates == null) {
+                    null
+                } else if (FxAmounts.hasOnline(fxRates)) {
+                    FxAmounts.display(
+                        sorted.fold(java.math.BigInteger.ZERO) { sum, sub ->
+                            sum + (FxAmounts.scaled(sub.priceMinor, sub.currency, fxRates) ?: java.math.BigInteger.ZERO)
+                        },
+                    )
+                } else {
+                    sorted.sumMoney { sub -> CurrencyConverter.toCnyMinor(sub.priceMinor, sub.currency, fxRates) ?: 0L }
+                }
+                DayBill(date, sorted, total)
+            }
     }
 
     /** 防御：一天一期的订阅在 5 年窗口内也只有 ~1826 次，超过就当脏数据。 */
     private const val MAX_STEPS = 600
 
     /** 12 个月各自的总支出（用于日历下方的月度条与趋势图）。 */
-    fun monthlyTotals(subs: List<Subscription>, year: Int): List<Long> {
-        val byDay = year(subs, year)
+    fun monthlyTotals(subs: List<Subscription>, year: Int, fxRates: Map<String, Long>? = null): List<Long> {
+        val byDay = year(subs, year, fxRates)
         return (1..12).map { m ->
             byDay.entries.filter { it.key.monthValue == m }.sumMoney { it.value.totalMinor }
         }
@@ -131,12 +135,13 @@ object BillingCalendar {
         subs: List<Subscription>,
         today: LocalDate,
         months: Int = 6,
+        fxRates: Map<String, Long>? = null,
     ): List<MonthTotal> {
         val list = ArrayList<MonthTotal>(months)
         val current = YearMonth.of(today.year, today.monthValue)
         for (i in months - 1 downTo 0) {
             val ym = current.minusMonths(i.toLong())
-            val bills = month(subs, ym)
+            val bills = month(subs, ym, fxRates)
             list += MonthTotal(
                 yearMonth = ym,
                 totalMinor = bills.values.sumMoney { it.totalMinor },

@@ -145,7 +145,7 @@ fun PriceChangeCard(
                         style = TextStyle(fontSize = 15.sp, color = Ink),
                     )
                     Text(
-                        "${Money.format(change.previousMinor)} → ${Money.format(change.currentMinor)}",
+                        "${Money.formatCurrency(change.previousMinor, change.subscription.currency)} → ${Money.formatCurrency(change.currentMinor, change.subscription.currency)}",
                         style = TextStyle(
                             fontSize = 12.sp,
                             color = InkSecondary,

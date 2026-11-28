@@ -51,10 +51,16 @@ object NotificationHelper {
     ) {
         if (!canPost(context)) return
 
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (subscriptionId != ReminderService.TEST_SUBSCRIPTION_ID) {
+                putExtra(AlarmReminderScheduler.EXTRA_SUBSCRIPTION_ID, subscriptionId)
+            }
+        }
         val contentIntent = PendingIntent.getActivity(
             context,
             notificationId,
-            Intent(context, MainActivity::class.java),
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

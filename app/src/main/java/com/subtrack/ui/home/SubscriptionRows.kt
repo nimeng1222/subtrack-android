@@ -37,7 +37,7 @@ internal fun Rows(
 ) {
     Column {
         list.forEachIndexed { index, sub ->
-            SubscriptionRow(sub, null, sub.nextChargeDate, today, onOpen)
+            SubscriptionRow(sub, null, sub.currentChargeDate(), today, onOpen)
             if (index != list.lastIndex) InsetDivider(56)
         }
     }
@@ -75,7 +75,7 @@ internal fun SubscriptionRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        AmountText(Money.format(sub.priceMinor), size = 17, color = Ink)
+        AmountText(Money.formatCurrency(sub.priceMinor, sub.currency), size = 17, color = Ink)
         Spacer(Modifier.width(7.dp))
         ChevronIcon()
     }

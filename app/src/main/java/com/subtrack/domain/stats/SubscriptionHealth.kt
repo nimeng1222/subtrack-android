@@ -39,11 +39,12 @@ object SubscriptionHealth {
         subs: List<Subscription>,
         today: LocalDate,
         forecastMonthlyMinor: Long,
+        fxRates: Map<String, Long>? = null,
     ): List<Finding> {
         val out = ArrayList<Finding>()
 
         subs.filter { it.isForecastIncluded }.forEach { sub ->
-            val next = sub.nextChargeDate
+            val next = sub.currentChargeDate()
             val overdueDays = if (next != null && next.isBefore(today)) {
                 java.time.temporal.ChronoUnit.DAYS.between(next, today)
             } else {
@@ -66,7 +67,7 @@ object SubscriptionHealth {
 
             // 规则 2：大额订阅占比过高
             if (forecastMonthlyMinor > 0L && forecastMonthlyMinor != Long.MAX_VALUE) {
-                val share = annualShare(sub, forecastMonthlyMinor)
+                val share = annualShare(sub, forecastMonthlyMinor, fxRates)
                 if (share >= 0.30) {
                     out += Finding(
                         subscription = sub,
@@ -108,10 +109,10 @@ object SubscriptionHealth {
             }
         }
 
-        // WARN 优先，同级按标题稳定排序（避免每次进入顺序都变）
+        // WARN 优先，同级按标题正序稳定排序（避免每次进入顺序都变）
         return out.sortedWith(
-            compareBy({ it.severity.ordinal }, { it.title }),
-        ).reversed()
+            compareByDescending<Finding> { it.severity.ordinal }.thenBy { it.title },
+        )
     }
 
     /** 逾期了几个周期：用下一次扣费日的推进步长反推。 */
@@ -130,10 +131,18 @@ object SubscriptionHealth {
         return (overdueDays / step).toInt()
     }
 
-    /** 该条年化占"月均 × 12"的比例。 */
-    private fun annualShare(sub: Subscription, forecastMonthlyMinor: Long): Double {
+    /** 该条年化占"月均 × 12"的比例（启用多币种时按同一汇率折算后再比）。 */
+    private fun annualShare(
+        sub: Subscription,
+        forecastMonthlyMinor: Long,
+        fxRates: Map<String, Long>?,
+    ): Double {
+        val price = when {
+            fxRates == null || sub.currency == "CNY" -> sub.priceMinor
+            else -> CurrencyConverter.toCnyMinor(sub.priceMinor, sub.currency, fxRates) ?: return 0.0
+        }
         val annual = com.subtrack.domain.stats.Annualizer
-            .annualizeMinor(sub.priceMinor, sub.cycle, sub.customCycleDays)
+            .annualizeMinor(price, sub.cycle, sub.customCycleDays)
         val totalAnnual = forecastMonthlyMinor.toBigInteger() * 12.toBigInteger()
         if (totalAnnual.signum() <= 0) return 0.0
         return annual.toDouble() / totalAnnual.toDouble()

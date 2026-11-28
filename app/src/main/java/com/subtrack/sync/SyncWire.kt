@@ -122,17 +122,34 @@ class SyncWire(private val baseUrl: String, private val transport: NetworkTransp
     }
 
     /** Acknowledgement means uploaded, never an applied-download checkpoint. */
-    suspend fun upload(token: String, item: SyncOutboxEntity): Long {
+    suspend fun upload(token: String, item: SyncOutboxEntity): Long =
+        uploadBatch(token, listOf(item)).single()
+
+    /** Upload a bounded batch (1..10) in a single atomic `/v1/ops` request. */
+    suspend fun uploadBatch(token: String, items: List<SyncOutboxEntity>): List<Long> {
         requireToken(token)
-        require(item.operationId.matches(Regex("[A-Za-z0-9_-]{16,128}")) && item.nonce.size == 12 &&
-            item.ciphertext.size in 16..49168 && item.keyEpoch > 0)
-        val envelope = obj("version" to JsonValue.Num("1"), "keyEpoch" to JsonValue.Num(item.keyEpoch.toString()),
-            "nonce" to str(encoded(item.nonce)), "ciphertext" to str(encoded(item.ciphertext)))
-        val body = obj("ops" to JsonValue.Arr(listOf(obj("opId" to str(item.operationId), "envelope" to envelope)))).render()
-        val result = parseObject(transport.request(endpoint("/v1/ops"), body, token, maxRequestBytes = 131_072).toString(Charsets.UTF_8))
-        val accepted = result.items("accepted").single().asObject("accepted")
-        require(accepted.text("opId") == item.operationId)
-        return (accepted.number("seq") ?: error("missing server revision")).also { require(it > 0) }
+        require(items.size in 1..10) { "batch size must be 1..10" }
+        val encodedOps = items.map { item ->
+            require(item.operationId.matches(Regex("[A-Za-z0-9_-]{16,128}")) && item.nonce.size == 12 &&
+                item.ciphertext.size in 16..49168 && item.keyEpoch > 0)
+            val envelope = obj(
+                "version" to JsonValue.Num("1"),
+                "keyEpoch" to JsonValue.Num(item.keyEpoch.toString()),
+                "nonce" to str(encoded(item.nonce)),
+                "ciphertext" to str(encoded(item.ciphertext)),
+            )
+            obj("opId" to str(item.operationId), "envelope" to envelope)
+        }
+        val body = obj("ops" to JsonValue.Arr(encodedOps)).render()
+        val maxReq = if (items.size == 1) 131_072 else 1_048_576
+        val result = parseObject(transport.request(endpoint("/v1/ops"), body, token, maxRequestBytes = maxReq).toString(Charsets.UTF_8))
+        val accepted = result.items("accepted")
+        require(accepted.size == items.size) { "server accepted count mismatch" }
+        return accepted.mapIndexed { index, raw ->
+            val entry = raw.asObject("accepted")
+            require(entry.text("opId") == items[index].operationId)
+            (entry.number("seq") ?: error("missing server revision")).also { require(it > 0) }
+        }
     }
 
     suspend fun changes(token: String, after: Long, limit: Int = 10): SyncPage {

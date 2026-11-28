@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -16,6 +17,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 MAX_BODY = 1_048_576
+OP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+MAX_CIPHERTEXT_BYTES = 49_168
 
 
 class Store:
@@ -37,8 +40,14 @@ class Store:
         CREATE TABLE IF NOT EXISTS role(tenant TEXT PRIMARY KEY, deviceId TEXT, version INTEGER NOT NULL, updatedAt INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS op(seq INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL,
           id TEXT NOT NULL, device TEXT NOT NULL, envelope TEXT NOT NULL, UNIQUE(tenant,id));
+        CREATE INDEX IF NOT EXISTS idx_op_tenant_seq ON op(tenant, seq);
+        CREATE INDEX IF NOT EXISTS idx_device_tenant ON device(tenant);
         PRAGMA user_version=1;
         """)
+        for suffix in ("-wal", "-shm"):
+            sidecar = str(path) + suffix
+            if os.path.exists(sidecar):
+                os.chmod(sidecar, 0o600)
 
     @staticmethod
     def digest(token):
@@ -69,17 +78,17 @@ class ApiError(Exception):
 def validate_envelope(op):
     if not isinstance(op, dict) or set(op) != {"opId", "envelope"}:
         raise ApiError(400, "invalid operation")
-    if not isinstance(op["opId"], str) or not 16 <= len(op["opId"]) <= 100:
+    if not isinstance(op["opId"], str) or not OP_ID_RE.match(op["opId"]):
         raise ApiError(400, "invalid operation ID")
     e = op["envelope"]
     if not isinstance(e, dict) or set(e) != {"version", "keyEpoch", "nonce", "ciphertext"}:
         raise ApiError(400, "opaque AES-GCM envelope required")
-    if e["version"] != 1 or not isinstance(e["keyEpoch"], int) or e["keyEpoch"] < 1:
+    if e["version"] != 1 or isinstance(e["keyEpoch"], bool) or not isinstance(e["keyEpoch"], int) or e["keyEpoch"] < 1:
         raise ApiError(400, "unsupported envelope")
     try:
         nonce = base64.b64decode(e["nonce"], validate=True)
         cipher = base64.b64decode(e["ciphertext"], validate=True)
-        if len(nonce) != 12 or not 16 <= len(cipher) <= 65_536:
+        if len(nonce) != 12 or not 16 <= len(cipher) <= MAX_CIPHERTEXT_BYTES:
             raise ValueError()
     except (ValueError, TypeError):
         raise ApiError(400, "invalid ciphertext")
@@ -113,6 +122,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.handle_api()
 
+    def client_ip(self):
+        if self.server.trust_proxy:
+            real_ip = (self.headers.get("X-Real-IP") or "").strip()
+            if real_ip and len(real_ip) <= 64:
+                return real_ip
+            forwarded = self.headers.get("X-Forwarded-For") or ""
+            parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+            if parts and len(parts[-1]) <= 64:
+                return parts[-1]
+        return self.client_address[0]
+
     def handle_api(self):
         try:
             parsed = urlsplit(self.path)
@@ -135,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
                 for ip in list(bucket):
                     if now - bucket[ip][0] > 60:
                         del bucket[ip]
-                ip = self.client_address[0]
+                ip = self.client_ip()
                 start, count = bucket.get(ip, (now, 0))
                 if count >= 120:
                     raise ApiError(429, "rate limited; wait one minute")
@@ -237,6 +257,12 @@ class Handler(BaseHTTPRequestHandler):
             if result.rowcount != 1:
                 raise ApiError(404, "device not found")
             s.db.execute("DELETE FROM pairing WHERE tenant=?", (tenant,))
+            role = s.db.execute("SELECT deviceId, version FROM role WHERE tenant=?", (tenant,)).fetchone()
+            if role and role["deviceId"] == body["deviceId"]:
+                s.db.execute(
+                    "UPDATE role SET deviceId=NULL, version=?, updatedAt=? WHERE tenant=?",
+                    (role["version"] + 1, int(time.time()), tenant),
+                )
             return 200, {"revoked": body["deviceId"], "keyRotationRequired": True}
         if self.command == "POST" and path == "/v1/ops":
             ops = body["ops"]
@@ -270,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "not found")
 
 
-def create_server(path, address=("127.0.0.1", 8080), setup_token=None, debug_http=False):
+def create_server(path, address=("127.0.0.1", 8080), setup_token=None, debug_http=False, trust_proxy=False):
     token = setup_token or os.environ.get("SUBTRACK_SETUP_TOKEN", "")
     if len(token) < 32:
         raise ValueError("SUBTRACK_SETUP_TOKEN must contain at least 32 random characters; no default credential")
@@ -278,6 +304,7 @@ def create_server(path, address=("127.0.0.1", 8080), setup_token=None, debug_htt
     server.store = Store(path)
     server.setup_token = token
     server.debug_http = debug_http
+    server.trust_proxy = trust_proxy
     server.requests = {}
     server.timeout = 15
     return server
@@ -286,4 +313,5 @@ def create_server(path, address=("127.0.0.1", 8080), setup_token=None, debug_htt
 if __name__ == "__main__":
     create_server(os.environ.get("SUBTRACK_DATA", "./data/sync.sqlite"),
                   (os.environ.get("SUBTRACK_BIND", "127.0.0.1"), int(os.environ.get("PORT", "8080"))),
-                  debug_http=os.environ.get("SUBTRACK_DEBUG_HTTP") == "1").serve_forever()
+                  debug_http=os.environ.get("SUBTRACK_DEBUG_HTTP") == "1",
+                  trust_proxy=os.environ.get("SUBTRACK_TRUST_PROXY") == "1").serve_forever()

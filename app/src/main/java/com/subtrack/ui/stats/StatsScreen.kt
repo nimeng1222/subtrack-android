@@ -174,7 +174,8 @@ private fun SummaryCard(
                 "看明细",
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onOpenBreakdown(StatsEngine.dueBreakdown(subscriptions, today)) }                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .clickable { onOpenBreakdown(StatsEngine.dueBreakdown(subscriptions, today, fxRates)) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 style = TextStyle(fontSize = 12.sp, color = Accent, fontWeight = FontWeight.Medium),
             )
         }

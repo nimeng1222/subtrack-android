@@ -121,7 +121,10 @@ fun AiScreen(
     val configured = settings.network.aiEnabled && settings.network.aiBaseUrl.isNotBlank()
     val listState = rememberLazyListState()
     LaunchedEffect(turns.size, progress) {
-        if (turns.isNotEmpty()) listState.animateScrollToItem(turns.size)
+        if (turns.isNotEmpty()) {
+            val target = if (progress != null) turns.size else (turns.size - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(target)
+        }
     }
 
     fun startNewConversation() {
@@ -481,9 +484,9 @@ private fun AiIntro(onPick: (String) -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "每次发送会把「台账摘要 + 你的问题」发给你配置的模型服务，可能产生费用；" +
-                "需要核对价格时，模型会先把查询词发给公开搜索引擎，再打开它选中的网页；" +
-                "网页正文只用于本次回答。对话记录只保存在本机。",
+            "提问涉及本机台账（或模型按需调用读取台账）时，会把「台账摘要（不含备注与密钥）+ 你的问题」发给你配置的模型服务，可能产生费用；" +
+                "需要核对价格时，模型会先联网查官网再读取台账，读取台账后本轮不再联网。" +
+                "网页正文只用于本次回答，对话记录只保存在本机。",
             style = Type.caption.copy(lineHeight = 17.sp),
             color = InkSecondary,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -494,15 +497,17 @@ private fun AiIntro(onPick: (String) -> Unit) {
 @Composable
 private fun ChatBubble(turn: ChatTurn) {
     val isUser = turn.role == "user"
+    val context = LocalContext.current
+    val palette = com.subtrack.ui.theme.SubTrackTheme.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier
                 .fillMaxWidth(if (isUser) 0.82f else 0.94f)
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (isUser) Accent else Color.White.copy(alpha = 0.86f))
+                .background(if (isUser) Accent else palette.glass.copy(alpha = 0.90f))
                 .border(
                     1.dp,
-                    if (isUser) Accent else Color(0x14000000),
+                    if (isUser) Accent else palette.separator,
                     RoundedCornerShape(16.dp),
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -518,11 +523,29 @@ private fun ChatBubble(turn: ChatTurn) {
                 Text("查过的页面", style = Type.caption2.copy(fontWeight = FontWeight.Medium), color = InkSecondary)
                 turn.citations.take(6).forEach { url ->
                     Spacer(Modifier.height(4.dp))
+                    val safeExternal = com.subtrack.network.NetworkUrls.external(url)
                     Text(
                         hostOf(url) + "  " + url,
                         style = Type.caption.copy(lineHeight = 16.sp),
                         color = Accent,
-                        modifier = Modifier.testTag("ai-citation"),
+                        modifier = Modifier
+                            .then(
+                                if (safeExternal) {
+                                    Modifier.clickable {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(url),
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .testTag("ai-citation"),
                     )
                 }
             }

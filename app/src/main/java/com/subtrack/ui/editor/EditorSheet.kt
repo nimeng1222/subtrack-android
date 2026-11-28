@@ -99,7 +99,12 @@ fun EditorSheet(
     }
     var currency by remember(initial, template) { mutableStateOf(initial?.currency ?: template?.currency ?: "CNY") }
     var cycle by remember(initial, prefill) {
-        mutableStateOf(initial?.cycle ?: prefill?.suggestedCycle ?: template?.billingPeriod?.let { BillingCycleType.valueOf(it) } ?: BillingCycleType.MONTHLY)
+        mutableStateOf(
+            initial?.cycle
+                ?: prefill?.suggestedCycle
+                ?: template?.billingPeriod?.let { runCatching { BillingCycleType.valueOf(it) }.getOrNull() }
+                ?: BillingCycleType.MONTHLY,
+        )
     }
     var customDays by remember(initial) { mutableStateOf(initial?.customCycleDays?.toString() ?: "30") }
     var categoryId by remember(initial) { mutableStateOf(initial?.categoryId ?: "video") }
@@ -108,8 +113,8 @@ fun EditorSheet(
     var nextCharge by remember(initial) {
         mutableStateOf(
             initial?.nextChargeDate
-                ?: CycleEngine.occurrenceAtOrAfter(today, BillingCycleType.MONTHLY, null, today)
-                ?: today,
+                ?: if (cycle == BillingCycleType.ONE_TIME) today
+                else CycleEngine.nextOccurrenceAfter(today, cycle, customDays.toIntOrNull(), today) ?: today,
         )
     }
     var note by remember(initial) { mutableStateOf(initial?.note ?: "") }
@@ -119,6 +124,7 @@ fun EditorSheet(
         mutableStateOf(initial?.reminderOffsets ?: defaultSettings.defaultReminderOffsets)
     }
     var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
     var showMore by remember { mutableStateOf(false) }
     val minor = remember(amount) {
         com.subtrack.core.money.MoneyInput.price(amount)
@@ -166,6 +172,7 @@ fun EditorSheet(
                     currency = currency,
                     status = when {
                         isTrial -> SubscriptionStatus.TRIAL
+                        initial != null && initial.status == SubscriptionStatus.TRIAL -> SubscriptionStatus.ACTIVE
                         initial != null -> initial.status
                         else -> SubscriptionStatus.ACTIVE
                     },
@@ -222,14 +229,15 @@ fun EditorSheet(
                     name = selected.serviceName
                     amount = selected.referencePriceMinor?.toBigDecimal()?.movePointLeft(2)?.toPlainString() ?: ""
                     currency = selected.currency ?: "CNY"
-                    selected.billingPeriod?.let { recomputeNext(BillingCycleType.valueOf(it)) }
-                    error = "模板仅作参考：请确认实付金额、币种与扣费日期"
+                    selected.billingPeriod?.let { raw ->
+                        runCatching { BillingCycleType.valueOf(raw) }.getOrNull()?.let(recomputeNext)
+                    }
+                    notice = "模板仅作参考：请确认实付金额、币种与扣费日期"
+                    error = null
                 }
             }
-            if (initial == null) {
-                com.subtrack.ui.network.ConfigField("币种（ISO 三字母）", currency) { currency = it.uppercase().take(3) }
-                Spacer(Modifier.height(12.dp))
-            }
+            com.subtrack.ui.network.ConfigField("币种（ISO 三字母）", currency) { currency = it.uppercase().take(3); error = null }
+            Spacer(Modifier.height(12.dp))
             AmountField(amount, currency) { amount = it; error = null }
             Spacer(Modifier.height(14.dp))
             NameField(name) { name = it; error = null }
@@ -279,6 +287,10 @@ fun EditorSheet(
                 )
             }
             Spacer(Modifier.height(10.dp))
+            if (notice != null && error == null) {
+                Spacer(Modifier.height(10.dp))
+                Text(notice!!, style = TextStyle(fontSize = 13.sp, color = com.subtrack.ui.theme.InkSecondary))
+            }
             if (error != null) {
                 Spacer(Modifier.height(10.dp))
                 Text(error!!, style = TextStyle(fontSize = 13.sp, color = Danger))

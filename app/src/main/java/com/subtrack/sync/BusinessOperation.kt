@@ -167,6 +167,13 @@ object BusinessCodec {
                 require(Limits.isValidPriceMinor(priceMinor))
                 require(customCycleDays == null || Limits.isValidCustomCycleDays(customCycleDays))
                 require(billingCycleType in com.subtrack.domain.model.BillingCycleType.entries.map { it.name })
+                require(
+                    billingCycleType != com.subtrack.domain.model.BillingCycleType.CUSTOM_DAYS.name ||
+                        Limits.isValidCustomCycleDays(customCycleDays),
+                ) { "CUSTOM_DAYS requires valid customCycleDays" }
+                require(status in com.subtrack.domain.model.SubscriptionStatus.entries.map { it.name }) {
+                    "Invalid subscription status"
+                }
                 if (op.deleted) require(deletedAtUtcMillis != null) { "Tombstone must carry deletedAtUtcMillis" }
             }
             is BusinessOperation.PaymentUpsert -> with(op.entity) {

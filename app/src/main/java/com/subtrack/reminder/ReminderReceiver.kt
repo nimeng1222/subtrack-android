@@ -17,6 +17,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                app.container.awaitSyncReady()
                 app.container.awaitSettings()
                 if (rowId > 0) app.container.reminderService.deliverExact(rowId)
                 else if (day != null) app.container.reminderService.deliverLegacy(id, day)

@@ -42,11 +42,25 @@ object PriceWatch {
         subs: List<Subscription>,
         lastPaid: Map<String, Long>,
         thresholdPercent: Int = 1,
+    ): List<Change> = detectWithCurrency(
+        subs = subs,
+        lastPaid = lastPaid.mapValues { it.value to "" },
+        thresholdPercent = thresholdPercent,
+    )
+
+    /** 带币种比对的涨价检测：币种变化时跳过，避免换币种后出现失真百分比。 */
+    fun detectWithCurrency(
+        subs: List<Subscription>,
+        lastPaid: Map<String, Pair<Long, String>>,
+        thresholdPercent: Int = 1,
     ): List<Change> = subs
         .filter { it.isForecastIncluded }
         .mapNotNull { sub ->
-            val previous = lastPaid[sub.id] ?: return@mapNotNull null
+            val (previous, prevCurrency) = lastPaid[sub.id] ?: return@mapNotNull null
             if (previous <= 0L) return@mapNotNull null
+            if (prevCurrency.isNotBlank() && !prevCurrency.equals(sub.currency, ignoreCase = true)) {
+                return@mapNotNull null
+            }
             val change = Change(sub, previous, sub.priceMinor)
             if (change.deltaMinor == 0L) return@mapNotNull null
             if (change.percent < thresholdPercent) return@mapNotNull null

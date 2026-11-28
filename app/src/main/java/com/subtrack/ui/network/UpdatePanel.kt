@@ -196,11 +196,13 @@ import java.io.File
                                         android.net.Uri.parse("package:${context.packageName}"),
                                     ),
                                 )
+                            }.onSuccess {
+                                failed = false
+                                message = "已打开系统设置：允许「安装未知应用」后返回，再点一次安装"
                             }.onFailure {
                                 message = "打不开系统设置：请在系统「安装未知应用」里手动允许本应用"
                                 failed = true
                             }
-                            message = "已打开系统设置：允许「安装未知应用」后返回，再点一次安装"
                         } else {
                             runCatching { UpdateInstaller(context, transport).install(f) }
                                 .onFailure {

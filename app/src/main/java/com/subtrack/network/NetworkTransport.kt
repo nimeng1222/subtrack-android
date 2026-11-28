@@ -123,8 +123,8 @@ class NetworkTransport(private val debug: Boolean = false) {
             connection.readTimeout = readTimeoutMillis
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", accept)
-            if (!key.isNullOrBlank()) connection.setRequestProperty("Authorization", "Bearer $key")
-            if (setupToken != null) connection.setRequestProperty("X-Setup-Token", setupToken)
+            if (hops == 0 && !key.isNullOrBlank()) connection.setRequestProperty("Authorization", "Bearer $key")
+            if (hops == 0 && setupToken != null) connection.setRequestProperty("X-Setup-Token", setupToken)
             if (userAgent != null) connection.setRequestProperty("User-Agent", userAgent)
             var redirectTo: java.net.URI? = null
             val body: ByteArray? = suspendCancellableCoroutine { continuation ->
@@ -179,4 +179,98 @@ class NetworkTransport(private val debug: Boolean = false) {
         @Suppress("UNREACHABLE_CODE")
         ByteArray(0)
     } }
+
+    data class FileDownload(val bytesWritten: Long, val sha256Hex: String)
+
+    /**
+     * 流式下载到文件并同步计算 SHA-256，避免将几十 MB 的安装包全部缓存在 JVM 堆中（OOM）。
+     * 重定向规则与 [request] 一致：只允许 [redirectHosts] 中的 https 主机，最多 3 跳，不携带凭据。
+     */
+    suspend fun downloadToFile(
+        url: String,
+        destination: java.io.File,
+        maxBytes: Long,
+        accept: String = "application/octet-stream",
+        userAgent: String? = null,
+        redirectHosts: Set<String> = emptySet(),
+        totalTimeoutMillis: Long = 180_000,
+        connectTimeoutMillis: Int = 15_000,
+        readTimeoutMillis: Int = 30_000,
+    ): FileDownload = withTimeout(totalTimeoutMillis) {
+        withContext(Dispatchers.IO) {
+            val uri = NetworkUrls.validate(url, debug)
+            require(maxBytes > 0)
+            require(userAgent == null || (!userAgent.contains('\r') && !userAgent.contains('\n')))
+            var target = uri
+            var hops = 0
+            while (true) {
+                val connection = target.toURL().openConnection() as HttpURLConnection
+                connection.connectTimeout = connectTimeoutMillis
+                connection.readTimeout = readTimeoutMillis
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty("Accept", accept)
+                if (userAgent != null) connection.setRequestProperty("User-Agent", userAgent)
+                var redirectTo: java.net.URI? = null
+                val result: FileDownload? = suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation { connection.disconnect() }
+                    try {
+                        val code = connection.responseCode
+                        if (code in 300..399) {
+                            val location = connection.getHeaderField("Location")
+                            require(location != null && redirectHosts.isNotEmpty() && hops < 3) {
+                                "服务返回重定向（HTTP $code），已拒绝跟随"
+                            }
+                            val next = target.resolve(location)
+                            require(next.scheme == "https" && next.host in redirectHosts) {
+                                "重定向到未授权地址：${next.host}"
+                            }
+                            redirectTo = next
+                            if (continuation.isActive) continuation.resume(null)
+                            return@suspendCancellableCoroutine
+                        }
+                        if (code !in 200..299) {
+                            throw HttpStatusException(code, NetworkErrorText.summarize(NetworkErrorText.readErrorBody(connection)))
+                        }
+                        require(connection.contentLengthLong <= maxBytes) { "响应超过上限" }
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        var total = 0L
+                        destination.parentFile?.mkdirs()
+                        try {
+                            connection.inputStream.use { input ->
+                                java.io.FileOutputStream(destination).use { output ->
+                                    val buffer = ByteArray(16_384)
+                                    while (continuation.isActive) {
+                                        val n = input.read(buffer)
+                                        if (n == -1) break
+                                        total += n
+                                        require(total <= maxBytes) { "响应超过上限" }
+                                        output.write(buffer, 0, n)
+                                        digest.update(buffer, 0, n)
+                                    }
+                                }
+                            }
+                            if (!continuation.isActive) {
+                                destination.delete()
+                                return@suspendCancellableCoroutine
+                            }
+                            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                            continuation.resume(FileDownload(total, hex))
+                        } catch (e: Exception) {
+                            destination.delete()
+                            throw e
+                        }
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+                if (result != null) return@withContext result
+                target = requireNotNull(redirectTo) { "重定向缺少地址" }
+                hops++
+            }
+            @Suppress("UNREACHABLE_CODE")
+            FileDownload(0L, "")
+        }
+    }
 }

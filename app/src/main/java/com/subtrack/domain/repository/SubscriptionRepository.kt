@@ -58,4 +58,8 @@ interface SubscriptionRepository {
 
     /** 每条订阅最近一次支付的金额（分）。涨价检测用，见 PriceWatch。 */
     suspend fun lastPaidAmounts(): Map<String, Long>
+
+    /** 每条订阅最近一次支付的 (金额分, 币种)，避免跨币种改动产生误报警。 */
+    suspend fun lastPaidDetails(): Map<String, Pair<Long, String>> =
+        lastPaidAmounts().mapValues { it.value to "" }
 }

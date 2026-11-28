@@ -116,17 +116,17 @@ interface PaymentRecordDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<PaymentRecordEntity>)
 
-    /** 每条订阅最近一次支付的金额，涨价检测用（文档 §5.4）。 */
+    /** 每条订阅最近一次支付的金额与币种，涨价检测用（文档 §5.4）。 */
     @Query(
-        "SELECT subscriptionId, amountMinor FROM payment_record " +
+        "SELECT subscriptionId, amountMinor, currency FROM payment_record " +
             "WHERE paidAtEpochDay = (SELECT MAX(p2.paidAtEpochDay) FROM payment_record p2 " +
             "WHERE p2.subscriptionId = payment_record.subscriptionId)",
     )
     suspend fun latestAmounts(): List<LatestAmount>
 }
 
-/** 投影：订阅 id + 最近一次金额。 */
-data class LatestAmount(val subscriptionId: String, val amountMinor: Long)
+/** 投影：订阅 id + 最近一次金额与币种。 */
+data class LatestAmount(val subscriptionId: String, val amountMinor: Long, val currency: String = "CNY")
 
 @Dao
 interface ReminderDao {

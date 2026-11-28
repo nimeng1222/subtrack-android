@@ -60,6 +60,7 @@ fun DetailScreen(
     today: LocalDate,
     paidTotalMinor: Long,
     paidCount: Int = 0,
+    reminderTime: java.time.LocalTime = java.time.LocalTime.of(9, 0),
     onBack: () -> Unit,
     onRenew: () -> Unit,
     onEdit: () -> Unit,
@@ -72,6 +73,7 @@ fun DetailScreen(
 ) {
     val category = Categories.of(sub.categoryId)
     val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
     val monthly = Annualizer.monthlyAverageMinor(
         Annualizer.annualizeMinor(sub.priceMinor, sub.cycle, sub.customCycleDays),
     )
@@ -79,6 +81,11 @@ fun DetailScreen(
     // 未到期时不再展示按钮，避免把流水记到未来日期并多推一期。
     val displayState = DisplayStateResolver.resolve(sub, today, hasPaymentOnDueDate = false)
     val pendingConfirm = displayState is SubscriptionDisplayState.PendingConfirm
+    val cycleUnitText = when (sub.cycle) {
+        com.subtrack.domain.model.BillingCycleType.CUSTOM_DAYS -> "每 ${sub.customCycleDays ?: 30} 天"
+        com.subtrack.domain.model.BillingCycleType.ONE_TIME -> "一次性买断"
+        else -> "每${cycleLabel(sub.cycle).removeSuffix("付")}"
+    }
 
     AmbientBackground {
         Column(
@@ -127,34 +134,55 @@ fun DetailScreen(
                     style = TextStyle(fontSize = 14.sp, color = InkSecondary),
                 )
                 Spacer(Modifier.height(16.dp))
-                AmountText(Money.format(sub.priceMinor), size = 34, weight = FontWeight.SemiBold)
+                AmountText(Money.formatCurrency(sub.priceMinor, sub.currency), size = 34, weight = FontWeight.SemiBold)
                 Spacer(Modifier.height(3.dp))
-                Text("每${cycleLabel(sub.cycle).removeSuffix("付")}", style = TextStyle(fontSize = 13.sp, color = InkSecondary))
+                Text(cycleUnitText, style = TextStyle(fontSize = 13.sp, color = InkSecondary))
             }
 
             Spacer(Modifier.height(26.dp))
             SectionHeader("订阅信息")
             Spacer(Modifier.height(10.dp))
             GlassCard(padding = PaddingValues(0.dp)) {
+                val isTrial = sub.status == SubscriptionStatus.TRIAL
+                val dueDate = sub.currentChargeDate()
                 InfoRow(
                     R.drawable.ic_calendar,
-                    "下次扣费",
-                    sub.nextChargeDate?.format(DateTimeFormatter.ofPattern("M月d日")) ?: "未设置",
+                    if (isTrial) "试用到期" else "下次扣费",
+                    dueDate?.format(DateTimeFormatter.ofPattern("M月d日")) ?: "未设置",
                     valueColor = Ink,
+                    showChevron = false,
                 )
                 InsetDivider(48)
-                InfoRow(R.drawable.ic_clock, "开始日期", sub.anchorDate.format(dateFmt))
+                InfoRow(R.drawable.ic_clock, "开始日期", sub.anchorDate.format(dateFmt), showChevron = false)
                 InsetDivider(48)
                 InfoRow(
                     R.drawable.ic_card,
                     "已付总额",
                     // 没有流水时写清楚"还没有"，不要用 ¥0.00 让人以为金额被吞了。
-                    if (paidCount <= 0) "还没有付款记录" else "${Money.format(paidTotalMinor)}（$paidCount 笔）",
+                    if (paidCount <= 0) "还没有付款记录" else "${Money.formatCurrency(paidTotalMinor, sub.currency)}（$paidCount 笔）",
                     valueColor = Ink,
                     showChevron = false,
                 )
                 InsetDivider(48)
-                InfoRow(R.drawable.ic_chart, "折算月均", Money.format(monthly), valueColor = Ink)
+                InfoRow(
+                    R.drawable.ic_chart,
+                    "折算月均",
+                    Money.formatCurrency(monthly, sub.currency),
+                    valueColor = Ink,
+                    showChevron = false,
+                )
+            }
+
+            if (!sub.note.isNullOrBlank()) {
+                Spacer(Modifier.height(22.dp))
+                SectionHeader("备注")
+                Spacer(Modifier.height(10.dp))
+                GlassCard(padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(
+                        sub.note,
+                        style = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = Ink),
+                    )
+                }
             }
 
             Spacer(Modifier.height(22.dp))
@@ -169,7 +197,12 @@ fun DetailScreen(
                     showChevron = false,
                 )
                 InsetDivider(48)
-                InfoRow(R.drawable.ic_clock, "提醒时间", "09:00")
+                InfoRow(
+                    R.drawable.ic_clock,
+                    "提醒时间",
+                    reminderTime.format(timeFmt),
+                    showChevron = false,
+                )
             }
             Spacer(Modifier.height(10.dp))
             if (pendingConfirm) {
@@ -200,25 +233,26 @@ fun DetailScreen(
             Spacer(Modifier.height(14.dp))
             GlassCard(padding = PaddingValues(0.dp)) {
                 ActionRow(R.drawable.ic_receipt, "编辑订阅", onEdit)
-                InsetDivider(48)
                 when (sub.status) {
-                    SubscriptionStatus.PAUSED -> {
-                        ActionRow(R.drawable.ic_clock, "恢复订阅", onResume, hint = "继续计算月均")
+                    SubscriptionStatus.PAUSED,
+                    SubscriptionStatus.CANCELED,
+                    SubscriptionStatus.EXPIRED -> {
                         InsetDivider(48)
+                        ActionRow(R.drawable.ic_clock, "恢复订阅", onResume, hint = "重选扣费日并继续计入统计")
                     }
-                    SubscriptionStatus.CANCELED, SubscriptionStatus.EXPIRED -> Unit
                     SubscriptionStatus.TRIAL -> {
                         // AC-50：试用结束未处理时给"已转正"与"已取消"两个动作
-                        ActionRow(R.drawable.ic_check, "试用转正", onConvertTrial, hint = "按周期滚动并记一笔")
                         InsetDivider(48)
+                        ActionRow(R.drawable.ic_check, "试用转正", onConvertTrial, hint = "按周期滚动并记一笔")
                     }
                     else -> {
-                        ActionRow(R.drawable.ic_clock, "暂停提醒", onPause)
                         InsetDivider(48)
+                        ActionRow(R.drawable.ic_clock, "暂停提醒", onPause)
                     }
                 }
-                ActionRow(R.drawable.ic_trash, "取消订阅", onCancel, hint = "保留历史，停止提醒")
                 if (sub.status != SubscriptionStatus.EXPIRED && sub.status != SubscriptionStatus.CANCELED) {
+                    InsetDivider(48)
+                    ActionRow(R.drawable.ic_trash, "取消订阅", onCancel, hint = "保留历史，停止提醒")
                     InsetDivider(48)
                     ActionRow(R.drawable.ic_info, "标记已过期", onExpire, hint = "走完自然生命周期")
                 }

@@ -44,6 +44,8 @@ class SyncConflictRepository(
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     /** O4: invoked after a decision is committed (reminder plans must reflect the new ledger immediately). */
     private val afterApply: (suspend () -> Unit)? = null,
+    /** Optional per-vault mutex wrapper so reading heads and publishing the resolution cannot interleave with syncNow. */
+    private val vaultLock: (suspend (vaultId: String, block: suspend () -> Boolean) -> Boolean)? = null,
 ) {
     private val conflicts get() = db.syncConflictDao()
     private val heads get() = db.syncHeadDao()
@@ -58,8 +60,10 @@ class SyncConflictRepository(
 
     private fun label(op: BusinessOperation): String = when (op) {
         is BusinessOperation.SubscriptionUpsert ->
-            "${op.entity.name}（¥未定/金额 ${op.entity.priceMinor} ${op.entity.currency}）" + if (op.deleted) " · 删除" else ""
-        is BusinessOperation.PaymentUpsert -> "流水 ${op.entity.amountMinor} ${op.entity.currency}"
+            "${op.entity.name}（${com.subtrack.core.money.Money.formatCurrency(op.entity.priceMinor, op.entity.currency)}）" +
+                if (op.deleted) " · 删除" else ""
+        is BusinessOperation.PaymentUpsert ->
+            "流水 ${com.subtrack.core.money.Money.formatCurrency(op.entity.amountMinor, op.entity.currency)}"
         is BusinessOperation.CategoryUpsert -> "分类 ${op.entity.name}"
     }
 
@@ -70,7 +74,11 @@ class SyncConflictRepository(
         resolve(vaultId, operationId, keepRemote = false)
 
     private suspend fun resolve(vaultId: String, operationId: String, keepRemote: Boolean): Boolean {
-        val applied = resolveInternal(vaultId, operationId, keepRemote)
+        val applied = if (vaultLock != null) {
+            vaultLock.invoke(vaultId) { resolveInternal(vaultId, operationId, keepRemote) }
+        } else {
+            resolveInternal(vaultId, operationId, keepRemote)
+        }
         if (applied) runCatching { afterApply?.invoke() }
         return applied
     }

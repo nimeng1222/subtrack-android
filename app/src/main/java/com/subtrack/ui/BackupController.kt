@@ -29,7 +29,7 @@ class BackupController(
     /** AC-53：文件名默认含日期。 */
     fun jsonFileName(today: LocalDate): String = BackupCodec.defaultFileName(today)
 
-    fun csvFileName(today: LocalDate): String = "SubTrack-$today.csv"
+    fun csvFileName(today: LocalDate): String = com.subtrack.data.backup.CsvImporter.defaultFileName(today)
 
     /** 导出全量备份：未删除订阅 + 它们的流水 + 设置。
      *
@@ -45,14 +45,18 @@ class BackupController(
                     amountMinor = it.amountMinor, currency = it.currency, note = it.note,
                 )
             }
-        val text = BackupCodec.exportJson(subs, payments, settings)
-        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        val text = BackupCodec.exportJson(subs, payments, settings, container.clock.nowMillis())
+        val out = context.contentResolver.openOutputStream(uri)
+            ?: throw IllegalStateException("无法写入导出文件")
+        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
 
     /** AC-59：CSV 首字符是 UTF-8 BOM。 */
     suspend fun exportCsv(context: Context, uri: android.net.Uri, subs: List<Subscription>) {
         val text = BackupCodec.exportCsv(subs)
-        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        val out = context.contentResolver.openOutputStream(uri)
+            ?: throw IllegalStateException("无法写入导出文件")
+        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
 
     /**
@@ -62,8 +66,7 @@ class BackupController(
      */
     suspend fun importCsv(context: Context, uri: android.net.Uri, today: LocalDate): UiMessage.ImportSummary {
         return runCatching {
-            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: throw BackupFormatException("无法读取文件")
+            val text = readTextBounded(context, uri)
             val existing = container.repository.allIds()
             val result = com.subtrack.data.backup.CsvImporter.parse(text, existing, today)
             if (result.subscriptions.isNotEmpty()) {
@@ -90,8 +93,7 @@ class BackupController(
      */
     suspend fun import(context: Context, uri: android.net.Uri): UiMessage.ImportSummary {
         val parsed = runCatching {
-            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: throw BackupFormatException("无法读取文件")
+            val text = readTextBounded(context, uri)
             // 已存在判断必须包含软删除记录：只看未删除会让旧备份"复活"已删除的订阅
             val existingIds = container.repository.allIds()
             val keys = container.repository.allPayments()
@@ -101,8 +103,9 @@ class BackupController(
 
         return parsed.fold(
             onSuccess = { r ->
-                // 流水只能挂在"文件里有、或本地已有"的订阅上，否则恢复出孤立流水
-                val knownIds = r.subscriptions.map { it.id }.toSet() + container.repository.allIds()
+                // 流水只能挂在"文件里有、或本地仍未删除"的订阅上，避免写入绑定到软删除条目的不可见孤立流水
+                val activeIds = container.repository.observeAllSnapshot().map { it.id }.toSet()
+                val knownIds = r.subscriptions.map { it.id }.toSet() + activeIds
                 val writablePayments = r.payments.filter { it.subscriptionId in knownIds }
 
                 val dbResult = runCatching {
@@ -124,7 +127,16 @@ class BackupController(
                         // 但必须如实写进摘要，不能让用户以为一切顺利
                         var warning: String? = null
                         r.settings?.let { s ->
-                            runCatching { container.settingsStore.update(s.copy(network = container.awaitSettings().network)) }
+                            var imported = s.copy(network = container.awaitSettings().network)
+                            var lockNotice: String? = null
+                            if (imported.appLockEnabled &&
+                                com.subtrack.ui.lock.AppLock.availability(context) != com.subtrack.ui.lock.AppLock.Availability.READY
+                            ) {
+                                imported = imported.copy(appLockEnabled = false)
+                                lockNotice = "当前设备生物识别不可用，已自动关闭备份中的「应用锁」以防无法进入"
+                            }
+                            runCatching { container.settingsStore.update(imported) }
+                                .onSuccess { if (lockNotice != null) warning = lockNotice }
                                 .onFailure { warning = "订阅已导入，但设置未能恢复：${it.message}" }
                         }
                         runCatching { container.reminderService.reconcile() }
@@ -145,5 +157,29 @@ class BackupController(
                 UiMessage.ImportSummary(0, 0, 0, 0, error = e.message ?: "导入失败")
             },
         )
+    }
+
+    private fun readTextBounded(context: Context, uri: android.net.Uri, maxBytes: Int = MAX_IMPORT_BYTES): String {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: throw BackupFormatException("无法读取文件")
+        stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buffer)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    throw BackupFormatException("备份文件过大（超过 ${maxBytes / (1024 * 1024)} MB）")
+                }
+                out.write(buffer, 0, n)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    companion object {
+        private const val MAX_IMPORT_BYTES = 16 * 1024 * 1024
     }
 }

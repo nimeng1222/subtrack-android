@@ -90,7 +90,8 @@ internal fun NetworkAndAiScreen(
     val aiAddressError = when {
         !aiDirty -> null
         urlDraft.isBlank() -> "请填写服务地址（例如 https://你的服务域名/v1/chat/completions）"
-        !(urlDraft.startsWith("https://") || urlDraft.startsWith("http://")) -> "服务地址需要以 http:// 或 https:// 开头"
+        !BuildConfig.DEBUG && !urlDraft.trim().startsWith("https://") -> "正式版仅支持 https:// 服务地址"
+        !(urlDraft.trim().startsWith("https://") || urlDraft.trim().startsWith("http://")) -> "服务地址需要以 https:// 开头"
         else -> null
     }
 
@@ -203,14 +204,23 @@ internal fun NetworkAndAiScreen(
         val urlChanged = newUrl != n.aiBaseUrl
         val pendingKey = keyDraft
         scope.launch {
-            withContext(Dispatchers.IO) {
+            val secretError: Throwable? = withContext(Dispatchers.IO) {
                 if (urlChanged) {
                     // 换地址：旧密钥对新地址无效，先清掉；草稿里有新 Key 就顺手绑定到新地址。
-                    runCatching { secrets.clear() }
-                    if (pendingKey.isNotBlank()) runCatching { secrets.putBound(newUrl, pendingKey) }
+                    val cleared = runCatching { secrets.clear() }.exceptionOrNull()
+                    if (cleared != null) return@withContext cleared
+                    if (pendingKey.isNotBlank()) runCatching { secrets.putBound(newUrl, pendingKey) }.exceptionOrNull()
+                    else null
                 } else if (pendingKey.isNotBlank()) {
-                    runCatching { secrets.putBound(newUrl, pendingKey) }
+                    runCatching { secrets.putBound(newUrl, pendingKey) }.exceptionOrNull()
+                } else {
+                    null
                 }
+            }
+            if (secretError != null) {
+                keyTick++
+                saveNotice = "密钥保存失败（${secretError.message ?: "存储异常"}），请重试"
+                return@launch
             }
             store.updateNetwork { current ->
                 current.copy(
@@ -377,7 +387,7 @@ internal fun NetworkAndAiScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "每次在 AI 页发消息都会把台账摘要与问题发到这个地址；服务可能收费。",
+                        "仅在提问涉及本机台账或模型调用「读取台账」时发送台账摘要（不含备注与密钥），且读取后本轮停止联网；服务可能收费。",
                         style = Type.caption,
                         color = InkSecondary,
                     )
@@ -395,7 +405,7 @@ internal fun NetworkAndAiScreen(
                         text = "关闭全部联网并清除本机密钥",
                         onClick = { confirmClear = true },
                         style = ActionStyle.Danger,
-                        enabled = n.aiEnabled || n.fxEnabled || n.updateEnabled,
+                        enabled = n.aiEnabled || n.fxEnabled || n.updateEnabled || n.templatesEnabled || keySaved,
                         tag = "network-clear",
                     )
                 }
@@ -405,7 +415,7 @@ internal fun NetworkAndAiScreen(
         Column(Modifier.fillMaxWidth()) {
             SettingsHelp("帮助：每个开关会请求什么") {
                 SettingsParagraph("在线汇率：只发送币种代码到参考汇率源，见「币种与汇率」页。")
-                SettingsParagraph("AI 助手：在底部「AI」页发消息时，把台账摘要与问题发送到你填的服务地址；它可能自己打开官网页面核对价格。")
+                SettingsParagraph("AI 助手：在底部「AI」页发消息时将问题发送到你填的服务地址；仅在涉及本机台账或调用读取台账时发送台账摘要，且读取台账后本轮不再联网。")
                 SettingsParagraph("检查更新：见「关于与更新」页，只在启用后由你手动触发。")
                 SettingsParagraph("关闭某个开关只会停止该能力；已保存的密钥与本地数据不受影响。")
             }

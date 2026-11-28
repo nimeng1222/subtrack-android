@@ -29,6 +29,16 @@ object CurrencyConverter {
     fun nameOf(code: String): String =
         SUPPORTED.firstOrNull { it.first == code }?.second ?: code
 
+    fun symbolOf(code: String): String = when (code.trim().uppercase()) {
+        "", "CNY" -> "¥"
+        "USD" -> "$"
+        "EUR" -> "€"
+        "GBP" -> "£"
+        "JPY" -> "JP¥"
+        "HKD" -> "HK$"
+        else -> "${code.trim().uppercase()} "
+    }
+
     /**
      * 把 [minor] 分（[from] 币种）折算成人民币分。
      *

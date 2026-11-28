@@ -269,20 +269,16 @@ object StatsEngine {
         today: LocalDate,
         fxRates: Map<String, Long>? = null,
     ): Breakdown {
-        val monthStart = today.withDayOfMonth(1)
-        val monthEnd = today.with(java.time.temporal.TemporalAdjusters.lastDayOfMonth())
-        val due = subs.filter { sub ->
-            val next = sub.nextChargeDate ?: return@filter false
-            sub.isForecastIncluded && !next.isBefore(monthStart) && !next.isAfter(monthEnd)
-        }.sortedBy { it.nextChargeDate }
-        val lines = due.mapNotNull { sub ->
+        val due = MonthlyCashflow.dueOccurrencesThisMonth(subs, today)
+        val lines = due.mapNotNull { occ ->
+            val sub = occ.subscription
             val price = when {
                 fxRates == null || sub.currency == "CNY" -> sub.priceMinor
                 else -> CurrencyConverter.toCnyMinor(sub.priceMinor, sub.currency, fxRates) ?: return@mapNotNull null
             }
             Breakdown.Line(
                 name = sub.name,
-                detail = "${sub.nextChargeDate?.monthValue}月${sub.nextChargeDate?.dayOfMonth}日扣",
+                detail = "${occ.date.monthValue}月${occ.date.dayOfMonth}日扣",
                 annualMinor = price,
             )
         }

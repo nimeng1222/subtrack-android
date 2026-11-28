@@ -1,5 +1,6 @@
 package com.subtrack.sync
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +18,8 @@ interface SyncOutboxPort {
 
 interface SyncRemotePort {
     suspend fun upload(vaultId: String, token: String, item: SyncOutboxEntity): Long
+    /** Optional batch upload (returns null when unsupported, falling back to per-item [upload]). */
+    suspend fun uploadBatch(vaultId: String, token: String, items: List<SyncOutboxEntity>): List<Long>? = null
     suspend fun changes(vaultId: String, token: String, after: Long, limit: Int): SyncPage
 }
 
@@ -100,9 +103,19 @@ class SyncCoordinator(
 
     private suspend fun drainUploads(vaultId: String, token: String): UploadOutcome {
         var uploaded = 0
+        var batchIndex = 0
         while (true) {
             val batch = outbox.pending(vaultId, pageLimit)
             if (batch.isEmpty()) return UploadOutcome(uploaded, uploadIncomplete = false)
+            if (batchIndex > 0 && uploadSpacingMillis > 0) sleeper(uploadSpacingMillis)
+            batchIndex++
+            val batchResult = uploadBatchWithRetry(vaultId, token, batch)
+            if (batchResult != null) {
+                if (!batchResult) return UploadOutcome(uploaded, uploadIncomplete = true)
+                outbox.acknowledge(vaultId, batch.map { it.operationId })
+                uploaded += batch.size
+                continue
+            }
             val acked = mutableListOf<String>()
             for ((index, item) in batch.withIndex()) {
                 if (!uploadWithRetry(vaultId, token, item)) {
@@ -118,13 +131,37 @@ class SyncCoordinator(
         }
     }
 
+    /** Returns null if the remote port does not support batch uploads, otherwise whether the batch succeeded. */
+    private suspend fun uploadBatchWithRetry(vaultId: String, token: String, items: List<SyncOutboxEntity>): Boolean? {
+        var attempt = 0
+        while (attempt < maxUploadAttempts) {
+            try {
+                val res = remote.uploadBatch(vaultId, token, items) ?: return null
+                require(res.size == items.size) { "Batch acknowledgement size mismatch" }
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SyncSessionLostException) {
+                throw e
+            } catch (_: Exception) {
+                attempt++
+                if (attempt < maxUploadAttempts) sleeper(backoffMillis(attempt))
+            }
+        }
+        return false
+    }
+
     private suspend fun uploadWithRetry(vaultId: String, token: String, item: SyncOutboxEntity): Boolean {
         var attempt = 0
         while (attempt < maxUploadAttempts) {
             try {
                 remote.upload(vaultId, token, item)
                 return true
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SyncSessionLostException) {
+                throw e
+            } catch (_: Exception) {
                 attempt++
                 if (attempt < maxUploadAttempts) sleeper(backoffMillis(attempt))
             }

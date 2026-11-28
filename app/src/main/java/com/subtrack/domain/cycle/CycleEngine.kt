@@ -48,8 +48,7 @@ object CycleEngine {
     /**
      * 返回严格早于 [before] 的最近一个扣费日。用于账单日历向前回溯历史。
      *
-     * 实现思路：先把 [before] 退一天得到候选上界，再用 occurrenceAtOrAfter 从锚点起算，
-     * 这样月末钳制（31 号在小月变 30/28）等规则只有一份实现，不会两处写歪。
+     * O(1) 锚点直算，无迭代上限截断，同时复用 [anchoredAt] 保持月末钳制规则唯一。
      */
     fun previousOccurrenceBefore(
         anchor: LocalDate,
@@ -60,18 +59,40 @@ object CycleEngine {
         if (type == BillingCycleType.ONE_TIME) return null
         if (!before.isAfter(anchor)) return null
 
-        // 逐期推进，记录"最后一个严格早于 before"的那期。
-        // 注意 anchor 本身也可能满足条件（anchor < before），所以从 anchor 开始算候补。
-        var cursor = anchor
-        var last: LocalDate? = if (anchor.isBefore(before)) anchor else null
-        var guard = 0
-        while (guard++ < 5000) {
-            val next = nextOccurrenceAfter(anchor, type, customDays, cursor) ?: return last
-            if (!next.isBefore(before)) return last
-            last = next
-            cursor = next
+        val fixedStepDays: Long? = when (type) {
+            BillingCycleType.WEEKLY -> 7L
+            BillingCycleType.BIWEEKLY -> 14L
+            BillingCycleType.FOUR_WEEKLY -> 28L
+            BillingCycleType.CUSTOM_DAYS -> {
+                val n = requireNotNull(customDays) { "CUSTOM_DAYS 必须提供 customCycleDays" }
+                require(n in 1..3650) { "customCycleDays 超出 1..3650：$n" }
+                n.toLong()
+            }
+            else -> null
         }
-        return last
+        if (fixedStepDays != null) {
+            val days = ChronoUnit.DAYS.between(anchor, before)
+            val k = (days - 1) / fixedStepDays
+            return anchor.plusDays(k * fixedStepDays)
+        }
+
+        val monthsPerStep = when (type) {
+            BillingCycleType.MONTHLY -> 1
+            BillingCycleType.QUARTERLY -> 3
+            BillingCycleType.SEMIANNUAL -> 6
+            BillingCycleType.YEARLY -> 12
+            else -> return null
+        }
+        val anchorMonth = anchor.year * 12 + anchor.monthValue - 1
+        val beforeMonth = before.year * 12 + before.monthValue - 1
+        var k = maxOf(0, (beforeMonth - anchorMonth) / monthsPerStep)
+        while (anchoredAt(anchor, anchorMonth + (k + 1) * monthsPerStep).isBefore(before)) {
+            k++
+        }
+        while (k >= 0 && !anchoredAt(anchor, anchorMonth + k * monthsPerStep).isBefore(before)) {
+            k--
+        }
+        return if (k >= 0) anchoredAt(anchor, anchorMonth + k * monthsPerStep) else null
     }
 
     /** 返回 [windowStart, windowEnd] 内的全部扣费日，升序。 */

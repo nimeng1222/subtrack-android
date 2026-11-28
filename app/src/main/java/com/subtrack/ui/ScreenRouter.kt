@@ -70,6 +70,7 @@ fun ScreenRouter(
     onPullRefresh: () -> Unit,
     onRetry: () -> Unit,
     onEnableNotifications: () -> Unit,
+    onDismissNotificationsBanner: () -> Unit = {},
     onUpdateSettings: (AppSettings) -> Unit,
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
@@ -80,12 +81,14 @@ fun ScreenRouter(
     onNavigateSettings: (com.subtrack.ui.settings.SettingsRoute) -> Unit = {},
     onSelectAiModel: (String) -> Unit = {},
 ) {
+    val fxRates = if (settings.multiCurrencyEnabled) settings.effectiveFxRates else null
     when {
         detail != null -> DetailScreen(
             sub = detail,
             today = today,
             paidTotalMinor = paidTotal,
             paidCount = paidCount,
+            reminderTime = settings.reminderTime,
             onBack = onCloseDetail,
             onRenew = { onRenew(detail) },
             onEdit = { onEdit(detail) },
@@ -112,6 +115,8 @@ fun ScreenRouter(
             today = today,
             onOpen = onOpen,
             onSelectTab = onSelectTab,
+            fxRates = fxRates,
+            onBack = onCloseCalendar,
         )
 
         tab == 0 -> HomeScreen(
@@ -125,7 +130,9 @@ fun ScreenRouter(
             onOpenReminders = onOpenReminders,
             onSelectTab = onSelectTab,
             notificationsEnabled = notificationsEnabled,
+            notificationsBannerDismissed = settings.notificationsBannerDismissed,
             onEnableNotifications = onEnableNotifications,
+            onDismissNotificationsBanner = onDismissNotificationsBanner,
             onPullRefresh = onPullRefresh,
             loadState = loadState,
             onRetry = onRetry,
@@ -147,7 +154,7 @@ fun ScreenRouter(
             priceChanges = priceChanges,
             healthFindings = healthFindings,
             missingRates = missingRates,
-            fxRates = if (settings.multiCurrencyEnabled) settings.effectiveFxRates else null,
+            fxRates = fxRates,
             onOpenSubscription = onOpenSubscription,
             onOpenCurrencySettings = onOpenCurrencySettings,
             onOpenBreakdown = onOpenBreakdown,

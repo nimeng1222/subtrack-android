@@ -24,6 +24,7 @@ suspend fun SubscriptionRepository.saveEditorDraft(
     original: Subscription?,
     draft: Subscription,
     recordFirstPayment: Boolean = true,
+    today: java.time.LocalDate? = null,
 ): EditorSaveResult =
     runInTransaction {
         require(original == null || original.id == draft.id) { "编辑条目不匹配" }
@@ -32,7 +33,12 @@ suspend fun SubscriptionRepository.saveEditorDraft(
             EditorSaveResult.Conflict(current)
         } else {
             upsert(draft)
-            if (original == null && recordFirstPayment && draft.priceMinor > 0L) {
+            val shouldRecordFirst = original == null &&
+                recordFirstPayment &&
+                draft.priceMinor > 0L &&
+                draft.status == com.subtrack.domain.model.SubscriptionStatus.ACTIVE &&
+                (today == null || !draft.anchorDate.isAfter(today))
+            if (shouldRecordFirst) {
                 recordPayments(
                     listOf(
                         PaymentRecord(

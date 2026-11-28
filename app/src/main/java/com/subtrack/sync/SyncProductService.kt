@@ -382,14 +382,14 @@ class SyncProductService(
         publisher = { v, operation, mutate ->
             val session = runtime.activeSession?.takeIf { it.vaultId == v }
                 ?: throw SyncSessionLostException("没有与该账本匹配的活动同步会话")
-            SyncVaultLocks.forVault(v).withLock {
-                if (!runtime.isCurrent(session)) throw SyncSessionLostException()
-                // Keys come from the frozen session, not from whatever vault happens to be active right now (G5).
-                SyncEngine(db, wire(session.endpoint)) { runtime.isCurrent(session) }
-                    .enqueueBusiness(v, operation, session.keyProvider, mutate)
-            }
+            if (!runtime.isCurrent(session)) throw SyncSessionLostException()
+            // Keys come from the frozen session, not from whatever vault happens to be active right now (G5).
+            // Vault serialization is held by vaultLock around the entire read+resolve+publish critical section.
+            SyncEngine(db, wire(session.endpoint)) { runtime.isCurrent(session) }
+                .enqueueBusiness(v, operation, session.keyProvider, mutate)
         },
         afterApply = { runCatching { afterRemoteApply?.invoke() } },
+        vaultLock = { v, block -> SyncVaultLocks.forVault(v).withLock { block() } },
     )
 
     suspend fun devices(): List<SyncRemoteDevice> {
@@ -504,28 +504,35 @@ class SyncProductService(
         val vault = requireNotNull(activeVault) { "同步未启用" }
         val credential = requireNotNull(credentialOrNull()) { "同步凭据缺失" }
         val session = runtime.activeSession?.takeIf { it.vaultId == vault } ?: sessionFor(endpoint!!, credential)
+        if (!runtime.isCurrent(session)) throw SyncSessionLostException()
         val gateway = OutboxSyncWriteGateway(
             vault, credential.deviceId, SyncHeadStore(db.syncHeadDao()),
             SyncEngine(db, wire(session.endpoint)) { runtime.isCurrent(session) },
             session.keyProvider, admission = { runtime.isCurrent(session) },
         )
-        var subscriptions = 0
-        for (id in db.subscriptionDao().allIds()) {
-            val entity = db.subscriptionDao().findById(id) ?: continue
-            gateway.subscription(entity, entity.deletedAtUtcMillis != null) { }
-            subscriptions++
+        return SyncVaultLocks.forVault(vault).withLock {
+            if (!runtime.isCurrent(session)) throw SyncSessionLostException()
+            var subscriptions = 0
+            for (id in db.subscriptionDao().allIds()) {
+                if (!runtime.isCurrent(session)) throw SyncSessionLostException()
+                val entity = db.subscriptionDao().findById(id) ?: continue
+                gateway.subscription(entity, entity.deletedAtUtcMillis != null) { }
+                subscriptions++
+            }
+            var payments = 0
+            for (entity in db.paymentRecordDao().all()) {
+                if (!runtime.isCurrent(session)) throw SyncSessionLostException()
+                gateway.payment(entity) { }
+                payments++
+            }
+            var categories = 0
+            for (entity in db.categoryDao().all()) {
+                if (!runtime.isCurrent(session)) throw SyncSessionLostException()
+                gateway.category(entity) { }
+                categories++
+            }
+            mapOf("subscriptions" to subscriptions, "payments" to payments, "categories" to categories)
         }
-        var payments = 0
-        for (entity in db.paymentRecordDao().all()) {
-            gateway.payment(entity) { }
-            payments++
-        }
-        var categories = 0
-        for (entity in db.categoryDao().all()) {
-            gateway.category(entity) { }
-            categories++
-        }
-        return mapOf("subscriptions" to subscriptions, "payments" to payments, "categories" to categories)
     }
 
     data class DisabledPreview(val counts: Map<String, Int>, val token: String, val queued: Int)

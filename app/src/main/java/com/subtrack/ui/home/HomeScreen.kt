@@ -68,7 +68,9 @@ fun HomeScreen(
     onOpenReminders: () -> Unit,
     onSelectTab: (Int) -> Unit,
     notificationsEnabled: Boolean,
+    notificationsBannerDismissed: Boolean = false,
     onEnableNotifications: () -> Unit,
+    onDismissNotificationsBanner: () -> Unit = {},
     onPullRefresh: () -> Unit,
     loadState: LoadState,
     onRetry: () -> Unit,
@@ -109,10 +111,10 @@ fun HomeScreen(
     val upcomingAll = filtered
         .filter { states[it] == SubscriptionDisplayState.Active || states[it] == SubscriptionDisplayState.Trial }
         .filter { sub ->
-            val next = sub.nextChargeDate ?: return@filter false
+            val next = sub.currentChargeDate() ?: return@filter false
             !next.isBefore(today) && ChronoUnit.DAYS.between(today, next) <= 7
         }
-        .sortedBy { it.nextChargeDate }
+        .sortedBy { it.currentChargeDate() }
     val upcoming = if (expandedUpcoming) upcomingAll else upcomingAll.take(DashboardState.UPCOMING_LIMIT)
     val rest = filtered.filter { it !in upcomingAll && it !in pending }
 
@@ -152,8 +154,11 @@ fun HomeScreen(
                         }
                     }
 
-                    if (!notificationsEnabled) {
-                        item { Spacer(Modifier.height(14.dp)); PermissionBanner(onEnableNotifications) }
+                    if (!notificationsEnabled && !notificationsBannerDismissed) {
+                        item {
+                            Spacer(Modifier.height(14.dp))
+                            PermissionBanner(onEnableNotifications, onDismissNotificationsBanner)
+                        }
                     }
 
                     // AC-42：待确认优先于金额展示
@@ -167,6 +172,7 @@ fun HomeScreen(
                                 onConfirm = onConfirmPending,
                                 onCancel = onCancelPending,
                                 onSnooze = onSnoozePending,
+                                onOpenAll = onOpenReminders,
                             )
                         }
                     }
@@ -225,7 +231,7 @@ fun HomeScreen(
                     if (rest.isNotEmpty()) {
                         item {
                             Spacer(Modifier.height(24.dp))
-                            SectionHeaderWithAction("全部订阅 · ${filtered.size}", null) {}
+                            SectionHeaderWithAction("全部订阅 · ${rest.size}", null) {}
                             Spacer(Modifier.height(10.dp))
                         }
                         item { GlassCard(padding = PaddingValues(0.dp)) { Rows(rest, today, onOpen) } }

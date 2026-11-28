@@ -98,11 +98,8 @@ class SubscriptionRepositoryImpl(
     override suspend fun totalPaid(subscriptionId: String): Long =
         com.subtrack.domain.stats.CurrencyConverter.paymentsCnySummary(paymentsOf(subscriptionId), null).first
 
-    override suspend fun paymentsSummary(from: LocalDate, to: LocalDate): Pair<Long, Int> {
-        val start = from.toEpochDay().toInt()
-        val end = to.toEpochDay().toInt()
-        return com.subtrack.domain.stats.CurrencyConverter.paymentsCnySummary(paymentsBetween(from, to), null)
-    }
+    override suspend fun paymentsSummary(from: LocalDate, to: LocalDate): Pair<Long, Int> =
+        com.subtrack.domain.stats.CurrencyConverter.paymentsCnySummary(paymentsBetween(from, to), null)
 
     override suspend fun paymentsBetween(from: LocalDate, to: LocalDate): List<PaymentRecord> =
         paymentDao.betweenForActiveSubs(from.toEpochDay().toInt(), to.toEpochDay().toInt())
@@ -143,6 +140,9 @@ class SubscriptionRepositoryImpl(
     override suspend fun lastPaidAmounts(): Map<String, Long> =
         paymentDao.latestAmounts().associate { it.subscriptionId to it.amountMinor }
 
+    override suspend fun lastPaidDetails(): Map<String, Pair<Long, String>> =
+        paymentDao.latestAmounts().associate { it.subscriptionId to (it.amountMinor to it.currency) }
+
     override suspend fun seedIfEmpty() {
         if (categoryDao.count() == 0) categoryDao.insertAll(defaultCategories())
         if (subscriptionDao.count() > 0) return
@@ -155,7 +155,8 @@ class SubscriptionRepositoryImpl(
             seed("cloud", "iCloud+ 50GB", "cloud", 2_100L, BillingCycleType.MONTHLY, today.plusDays(7), today),
             seed("server", "VPS · 东京节点", "server", 4_500L, BillingCycleType.MONTHLY, today.plusDays(10), today),
             seed("telecom", "家庭宽带 500M", "telecom", 9_900L, BillingCycleType.YEARLY, today.plusDays(20), today),
-            seed("video", "腾讯视频 VIP", "video", 2_500L, BillingCycleType.MONTHLY, today.minusDays(2), today),
+            // 逾期种子关闭自动续订，确保首次打开即可看到 1 项待确认引导，而不是被启动补记瞬间滚走。
+            seed("video", "腾讯视频 VIP", "video", 2_500L, BillingCycleType.MONTHLY, today.minusDays(2), today, autoRenew = false),
         )
         seeds.forEach { subscriptionDao.upsert(it.copy(createdAtUtcMillis = now, updatedAtUtcMillis = now)) }
     }
@@ -168,6 +169,7 @@ class SubscriptionRepositoryImpl(
         cycle: BillingCycleType,
         next: LocalDate,
         today: LocalDate,
+        autoRenew: Boolean = true,
     ): SubscriptionEntity = SubscriptionEntity(
         id = "seed-$idSuffix",
         name = name,
@@ -179,7 +181,7 @@ class SubscriptionRepositoryImpl(
         priceMinor = priceMinor,
         currency = "CNY",
         status = SubscriptionStatus.ACTIVE.name,
-        autoRenew = true,
+        autoRenew = autoRenew,
         reminderOffsetsCsv = "3,0",
         createdAtUtcMillis = 0,
         updatedAtUtcMillis = 0,

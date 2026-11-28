@@ -4,7 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import java.time.LocalDate
+import com.subtrack.core.time.AppClock
+import com.subtrack.core.time.DeviceClock
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -18,13 +19,18 @@ import java.time.ZoneId
 object DailySweepScheduler {
     private const val REQUEST_CODE = 42
 
-    fun schedule(context: Context, reminderTime: LocalTime = LocalTime.of(9, 0)) {
+    fun schedule(
+        context: Context,
+        reminderTime: LocalTime = LocalTime.of(9, 0),
+        clock: AppClock = DeviceClock,
+    ) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val now = System.currentTimeMillis()
+        val now = clock.nowMillis()
+        val today = clock.today()
         val zone = ZoneId.systemDefault()
-        var next = LocalDate.now().atTime(reminderTime).atZone(zone).toInstant().toEpochMilli()
+        var next = today.atTime(reminderTime).atZone(zone).toInstant().toEpochMilli()
         if (next <= now) {
-            next = LocalDate.now().plusDays(1).atTime(reminderTime).atZone(zone).toInstant().toEpochMilli()
+            next = today.plusDays(1).atTime(reminderTime).atZone(zone).toInstant().toEpochMilli()
         }
         val pending = PendingIntent.getBroadcast(
             context,

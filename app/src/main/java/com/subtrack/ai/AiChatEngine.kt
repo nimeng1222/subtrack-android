@@ -3,8 +3,9 @@ package com.subtrack.ai
 import com.subtrack.data.backup.JsonValue
 import com.subtrack.data.backup.asObject
 import com.subtrack.data.backup.render
-import com.subtrack.network.NetworkTransport
 import com.subtrack.network.parseObject
+import com.subtrack.network.search.RestrictedFetcher
+import kotlinx.coroutines.CancellationException
 import java.net.URI
 
 /**
@@ -102,10 +103,14 @@ internal object AiChatEngine {
         val q = question.replace(Regex("\\s+"), "")
         val selfSpend = listOf(
             "我花了", "花了多少", "花掉", "我一共", "我付了", "实付", "支出", "开销", "账单", "台账",
-            "我的订阅", "我订了", "我订阅", "本月花", "这月花", "这个月花", "上个月花", "累计花", "一共花",
+            "我的订阅", "我订了", "我订阅", "本月花", "这月花", "这个月花", "上个月花", "今年花", "去年花",
+            "全年花", "总花费", "总支出", "累计花", "一共花",
         ).any { q.contains(it) }
-        val research = listOf("官网", "定价", "价格", "套餐", "会员", "涨价", "优惠", "汇率")
-            .any { q.contains(it) }
+        // 注意：不要把「会员」「套餐」算成外部研究词——"我今年视频会员花了多少" 是纯台账问题。
+        val research = listOf(
+            "官网", "官方", "定价", "现价", "最新价", "价格", "涨价", "降价",
+            "优惠", "折扣", "汇率", "比一下", "对比", "相比", "查一下", "搜一下", "原价", "市场价",
+        ).any { q.contains(it) }
         return selfSpend && !research
     }
 
@@ -356,25 +361,24 @@ internal object AiChatEngine {
     internal data class PageFetch(val payload: String, val ok: Boolean, val url: String, val reason: String? = null)
 
     /**
-     * 抓一个页面并压成可读正文。失败也返回文本，让模型自己决定换来源；
-     * 同时把成功/失败分开记录，失败不计入"已成功阅读"的页面，也不会被当成答案来源。
+     * 抓一个页面并压成可读正文。全部走 [RestrictedFetcher]（SSRF 内网/环回/元数据拦截、
+     * 禁止重定向、DNS 解析绑定防重绑定、强制大小上限与绝对超时）。
+     * 失败也返回文本，让模型自己决定换来源；同时把成功/失败分开记录，
+     * 失败不计入"已成功阅读"的页面，也不会被当成答案来源。
      */
-    internal suspend fun fetchPage(transport: NetworkTransport, rawUrl: String): PageFetch {
+    internal suspend fun fetchPage(fetcher: RestrictedFetcher, rawUrl: String): PageFetch {
         val url = rawUrl.trim()
-        return runCatching {
-            val uri = URI(url)
-            require(
-                uri.scheme == "https" ||
-                    (uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "10.0.2.2")),
-            ) { "只允许 https 网址" }
-            val bytes = transport.request(
-                url,
-                accept = "text/html,application/xhtml+xml,text/plain",
-                throttle = false,
-                maxBytes = 2_000_000,
-                userAgent = BROWSER_UA,
+        return try {
+            val raw = fetcher.fetchRaw(
+                rawUrl = url,
+                maxBytes = 1_048_576,
+                timeoutMillis = 15_000L,
+                headers = mapOf(
+                    "Accept" to "text/html,application/xhtml+xml,text/plain",
+                    "User-Agent" to BROWSER_UA,
+                ),
             )
-            val text = HtmlText.toReadable(decodeHtml(bytes))
+            val text = HtmlText.toReadable(decodeHtml(raw.bytes))
             require(text.isNotBlank()) { "页面没有可读正文（可能需要登录或由脚本渲染）" }
             val payload = JsonValue.Obj(
                 mapOf(
@@ -384,7 +388,9 @@ internal object AiChatEngine {
                 ),
             ).render()
             PageFetch(payload, ok = true, url = url)
-        }.getOrElse { error ->
+        } catch (e: CancellationException) {
+            throw e
+        } catch (error: Exception) {
             PageFetch(
                 payload = JsonValue.Obj(
                     mapOf(

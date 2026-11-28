@@ -20,6 +20,21 @@ object Money {
         }
     }
 
+    /** 按币种代码格式化单条金额（CNY → ¥12.00，USD → $12.00，未知币种 → "AUD 12.00"）。 */
+    fun formatCurrency(minor: Long, currency: String): String {
+        val code = currency.trim().uppercase()
+        val symbol = when (code) {
+            "", "CNY" -> "¥"
+            "USD" -> "$"
+            "EUR" -> "€"
+            "GBP" -> "£"
+            "JPY" -> "JP¥"
+            "HKD" -> "HK$"
+            else -> "$code "
+        }
+        return format(minor, symbol)
+    }
+
     fun formatCompact(minor: Long, symbol: String = "¥"): String {
         if (minor == Long.MAX_VALUE) return format(minor, symbol)
         val value = abs(minor)

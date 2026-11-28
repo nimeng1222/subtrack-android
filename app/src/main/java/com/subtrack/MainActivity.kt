@@ -47,9 +47,12 @@ import java.time.LocalDate
 import com.subtrack.ui.theme.SubTrackTheme
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
+    private val pendingOpenSubscriptionId = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        captureNotificationTarget(intent)
         val container = (application as SubTrackApp).container
         setContent {
             val settingsState by container.settingsState.collectAsState()
@@ -62,9 +65,27 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             SubTrackTheme(darkTheme = dark) {
                 LockGate(settingsState) {
-                    SubTrackRoot(container)
+                    val targetId by pendingOpenSubscriptionId.collectAsState()
+                    SubTrackRoot(
+                        container = container,
+                        pendingOpenId = targetId,
+                        onConsumedPendingOpenId = { pendingOpenSubscriptionId.value = null },
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureNotificationTarget(intent)
+    }
+
+    private fun captureNotificationTarget(intent: android.content.Intent?) {
+        val subId = intent?.getStringExtra(com.subtrack.reminder.AlarmReminderScheduler.EXTRA_SUBSCRIPTION_ID)
+        if (!subId.isNullOrBlank() && subId != com.subtrack.reminder.ReminderService.TEST_SUBSCRIPTION_ID) {
+            pendingOpenSubscriptionId.value = subId
         }
     }
 }
@@ -74,7 +95,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
  * 业务规则一律不写在这里——它们在 domain/state 与 domain/stats 里，可单测。
  */
 @Composable
-private fun SubTrackRoot(container: AppContainer) {
+private fun SubTrackRoot(
+    container: AppContainer,
+    pendingOpenId: String? = null,
+    onConsumedPendingOpenId: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -87,9 +112,14 @@ private fun SubTrackRoot(container: AppContainer) {
     // 跨午夜自动翻页：睡到下一个零点（多留 1.5s 给系统时钟）后刷新
     LaunchedEffect(Unit) {
         while (true) {
-            val now = java.time.LocalDateTime.now()
-            val nextMidnight = java.time.LocalDateTime.of(java.time.LocalDate.now().plusDays(1), java.time.LocalTime.MIDNIGHT)
-            delay(java.time.Duration.between(now, nextMidnight).toMillis() + 1500)
+            val zone = java.time.ZoneId.systemDefault()
+            val nowMillis = container.clock.nowMillis()
+            val nextMidnightMillis = container.clock.today()
+                .plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+            delay((nextMidnightMillis - nowMillis).coerceAtLeast(1_000L) + 1_500L)
             refreshToday()
         }
     }
@@ -150,6 +180,7 @@ private fun SubTrackRoot(container: AppContainer) {
 
     var payments by remember { mutableStateOf(Triple(0L, 0, null as LocalDate?)) }
     var monthPaidMinor by remember { mutableLongStateOf(0L) }
+    var monthPaidKeys by remember { mutableStateOf<Set<Pair<String, LocalDate>>>(emptySet()) }
     LaunchedEffect(subscriptions, refreshKey, today, settings.multiCurrencyEnabled, settings.effectiveFxRates) {
         val (sum, count) = run {
             val records = try { container.repository.paymentsBetween(today.minusDays(90), today) }
@@ -162,15 +193,14 @@ private fun SubTrackRoot(container: AppContainer) {
         }
         payments = Triple(sum, count, container.repository.firstPaymentDate())
         // 预算的"本月已付"：本月 1 号起的实付流水（确认续费后不会从预算占用里消失）
-        monthPaidMinor = run {
-            val monthRecords = try { container.repository.paymentsBetween(today.withDayOfMonth(1), today) }
-            catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                message = UiMessage.Toast("预算读取失败，保留上次统计：${e.message}")
-                return@LaunchedEffect
-            }
-            com.subtrack.domain.stats.CurrencyConverter.paymentsCnySummary(monthRecords, fx).first
+        val monthRecords = try { container.repository.paymentsBetween(today.withDayOfMonth(1), today) }
+        catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            message = UiMessage.Toast("预算读取失败，保留上次统计：${e.message}")
+            return@LaunchedEffect
         }
+        monthPaidMinor = com.subtrack.domain.stats.CurrencyConverter.paymentsCnySummary(monthRecords, fx).first
+        monthPaidKeys = monthRecords.map { it.subscriptionId to it.paidAt }.toSet()
     }
     val (paymentsTotal, paymentsCount, firstPayment) = payments
 
@@ -187,16 +217,30 @@ private fun SubTrackRoot(container: AppContainer) {
             fxRates = fx)
     }
 
+    // 预算里的"本月剩余将扣"剔除本月同日已付流水，避免同一期在已付与将扣里重复计入。
+    val budgetUpcomingMinor = remember(subscriptions, today, fx, monthPaidKeys) {
+        MonthlyCashflow.dueThisMonthMinor(subscriptions, today, fx, excludePaidKeys = monthPaidKeys)
+    }
+
     // L2 增强：四项状态集中在这里派生，开关判断只做一次
-    val lastPaid = rememberLastPaid(container, settings.priceWatchEnabled, subscriptions, refreshKey)
+    val lastPaidDetails = com.subtrack.ui.rememberLastPaidDetails(container, settings.priceWatchEnabled, subscriptions, refreshKey)
     val enhancements = com.subtrack.ui.rememberEnhancementState(
         subscriptions = subscriptions,
         settings = settings,
         today = today,
         stats = stats,
         monthSpentMinor = monthPaidMinor,
-        lastPaidAmounts = lastPaid,
+        lastPaidAmounts = emptyMap(),
+        monthUpcomingMinor = budgetUpcomingMinor,
+        lastPaidDetails = lastPaidDetails,
     )
+
+    val insight = remember(stats.forecastMonthlyMinor, stats.actualMonthlyMinor, paymentsCount) {
+        StatsEngine.insight(stats.forecastMonthlyMinor, stats.actualMonthlyMinor, paymentsCount)
+    }
+    val monthlyTrend = remember(subscriptions, today, fx) {
+        com.subtrack.domain.stats.BillingCalendar.recentMonths(subscriptions, today, 6, fx)
+    }
 
     val detail = subscriptions.firstOrNull { it.id == detailId }
 
@@ -204,20 +248,43 @@ private fun SubTrackRoot(container: AppContainer) {
     val applyMutation: (SubscriptionActions.Outcome) -> Unit = { outcome ->
         scope.launch {
             runCatching { container.applyOutcome(outcome) }
+                .onSuccess { applied ->
+                    if (applied) {
+                        outcome.toast?.let { message = UiMessage.Toast(it) }
+                    } else {
+                        message = UiMessage.Toast("条目已在后台变更，请刷新后重试")
+                    }
+                }
                 .onFailure { message = UiMessage.Toast("操作失败：${it.message}") }
-            outcome.toast?.let { message = UiMessage.Toast(it) }
         }
     }
 
     val openDetail: (Subscription) -> Unit = { sub ->
         detailId = sub.id
         showReminders = false
+        showCalendar = false
         scope.launch {
             // 一次取回流水，同时算出合计与笔数（口径与 totalPaid 相同，不重复查询）。
-            val (total, count) = com.subtrack.domain.stats.CurrencyConverter
-                .paymentsCnySummary(container.repository.paymentsOf(sub.id), null)
-            paidTotal = total
-            paidCount = count
+            runCatching {
+                com.subtrack.domain.stats.CurrencyConverter
+                    .paymentsCnySummary(container.repository.paymentsOf(sub.id), null)
+            }.onSuccess { (total, count) ->
+                paidTotal = total
+                paidCount = count
+            }.onFailure {
+                paidTotal = 0L
+                paidCount = 0
+                message = UiMessage.Toast("流水读取失败：${it.message}")
+            }
+        }
+    }
+
+    // 从通知点进来：在数据就绪后打开对应订阅详情（此处已在 LockGate 解锁后执行）。
+    LaunchedEffect(pendingOpenId, loadState) {
+        val target = pendingOpenId ?: return@LaunchedEffect
+        if (loadState is LoadState.Ready) {
+            subscriptions.firstOrNull { it.id == target }?.let(openDetail)
+            onConsumedPendingOpenId()
         }
     }
 
@@ -245,11 +312,13 @@ private fun SubTrackRoot(container: AppContainer) {
         // 排程（reconcile + 每日扫描时刻）由 SubTrackApp 在设置首次加载后统一负责，
         // 这里不再用可能还是默认值的设置提前规划。
         container.reminderService.sweep()
-        // 临时验证入口：adb 传入 cliptext 时先写入剪贴板，走真实读取路径
-        (context as? android.app.Activity)?.intent?.getStringExtra("cliptext")?.let { text ->
-            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("t", text))
-            clipboardDraft = com.subtrack.ui.clipboard.ClipboardReader.readPayment(context)
+        // 临时验证入口：仅 Debug 构建允许 adb 传入 cliptext 写入剪贴板
+        if (BuildConfig.DEBUG) {
+            (context as? android.app.Activity)?.intent?.getStringExtra("cliptext")?.let { text ->
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("t", text))
+                clipboardDraft = com.subtrack.ui.clipboard.ClipboardReader.readPayment(context)
+            }
         }
     }
 
@@ -314,7 +383,7 @@ private fun SubTrackRoot(container: AppContainer) {
         editorSaveError = null
         scope.launch {
             try {
-                when (container.repository.saveEditorDraft(original, draft)) {
+                when (container.repository.saveEditorDraft(original, draft, today = today)) {
                     is EditorSaveResult.Conflict -> editorSaveError = EDITOR_CONFLICT_MESSAGE
                     EditorSaveResult.Saved -> {
                         showEditor = false
@@ -335,20 +404,25 @@ private fun SubTrackRoot(container: AppContainer) {
 
     val onUndoDelete: (Subscription) -> Unit = { removed ->
         scope.launch {
-            container.repository.upsert(SubscriptionActions.restore(removed).subscription)
-            container.reminderService.replan(removed)
+            runCatching {
+                container.repository.upsert(SubscriptionActions.restore(removed).subscription)
+                container.reminderService.replan(removed)
+            }.onFailure { message = UiMessage.Toast("撤销删除失败：${it.message}") }
         }
         undo = null
     }
 
     val onConfirmDelete: (Subscription) -> Unit = { target ->
         scope.launch {
-            container.repository.archive(target.id)
-            container.reminderService.cancelFor(target.id)
+            runCatching {
+                container.repository.archive(target.id)
+                container.reminderService.cancelFor(target.id)
+            }.onSuccess {
+                undo = target
+                detailId = null
+            }.onFailure { message = UiMessage.Toast("删除失败：${it.message}") }
         }
-        undo = target
         confirmDelete = null
-        detailId = null
     }
 
     val inSettingsSubPage = tab == 3 && settingsRoute != com.subtrack.ui.settings.SettingsRoute.HOME.name
@@ -358,7 +432,7 @@ private fun SubTrackRoot(container: AppContainer) {
             inSettingsSubPage && detail == null && !showReminders && !showEditor && breakdown == null && !showCalendar ->
                 settingsRoute = com.subtrack.ui.settings.SettingsRoute.fromName(settingsRoute).parent.name
             breakdown != null -> breakdown = null
-            showEditor -> { showEditor = false; editing = null }
+            showEditor -> if (!editorSaving) { showEditor = false; editing = null; prefill = null; editorSaveError = null }
             detail != null -> detailId = null
             showCalendar -> showCalendar = false
             showReminders -> showReminders = false
@@ -379,16 +453,25 @@ private fun SubTrackRoot(container: AppContainer) {
             notificationsEnabled = notificationsEnabled,
             healthRefreshKey = resumeTick,
             criteria = criteria,
-            insight = StatsEngine.insight(stats.forecastMonthlyMinor, stats.actualMonthlyMinor, paymentsCount),
-            monthlyTrend = com.subtrack.domain.stats.BillingCalendar.recentMonths(subscriptions, today, 6),
+            insight = insight,
+            monthlyTrend = monthlyTrend,
             budget = enhancements.budget, priceChanges = enhancements.priceChanges,
             healthFindings = enhancements.healthFindings, missingRates = enhancements.missingRates,
-            onOpenSubscription = { id -> detailId = id },
-            onOpenCurrencySettings = { tab = 3; settingsRoute = com.subtrack.ui.settings.SettingsRoute.CURRENCY.name },
+            onOpenSubscription = { id -> subscriptions.firstOrNull { it.id == id }?.let(openDetail) },
+            onOpenCurrencySettings = {
+                detailId = null; showReminders = false; showCalendar = false
+                tab = 3; settingsRoute = com.subtrack.ui.settings.SettingsRoute.CURRENCY.name
+            },
             showCalendar = showCalendar, onOpenCalendar = { showCalendar = true },
             onCloseCalendar = { showCalendar = false },
             showReminders = showReminders,
-            onSelectTab = { tab = it; if (it == 3) settingsRoute = com.subtrack.ui.settings.SettingsRoute.HOME.name },
+            onSelectTab = {
+                detailId = null
+                showReminders = false
+                showCalendar = false
+                tab = it
+                if (it == 3) settingsRoute = com.subtrack.ui.settings.SettingsRoute.HOME.name
+            },
             onCriteriaChange = { criteria = it },
             onOpen = openDetail,
             onOpenReminders = { showReminders = true },
@@ -417,7 +500,7 @@ private fun SubTrackRoot(container: AppContainer) {
             onConvertTrial = { sub -> applyMutation(SubscriptionActions.convertTrial(sub, today)); detailId = null },
             onExpire = { sub -> applyMutation(SubscriptionActions.expire(sub, today)); detailId = null },
             onSnooze = { sub -> applyMutation(SubscriptionActions.snooze(sub, today)) },
-            onMute = { sub -> applyMutation(SubscriptionActions.muteThisCycle(sub, sub.nextChargeDate ?: today)) },
+            onMute = { sub -> applyMutation(SubscriptionActions.muteThisCycle(sub, sub.currentChargeDate() ?: today)) },
             onConfirmPending = { sub -> applyMutation(SubscriptionActions.confirmRenewal(sub, today)) },
             onCancelPending = { sub -> applyMutation(SubscriptionActions.cancel(sub, today)) },
             onSnoozePending = { sub -> applyMutation(SubscriptionActions.snooze(sub, today)) },
@@ -425,6 +508,9 @@ private fun SubTrackRoot(container: AppContainer) {
             onPullRefresh = { refreshToday(); refreshKey++ },
             onRetry = { loadState = LoadState.Loading; refreshKey++ },
             onEnableNotifications = { requestNotificationPermission(com.subtrack.ui.NotificationPromptMode.USER_INITIATED) },
+            onDismissNotificationsBanner = {
+                scope.launch { container.settingsStore.update(settings.copy(notificationsBannerDismissed = true)) }
+            },
             onUpdateSettings = { s2 -> scope.launch { container.settingsStore.update(s2) } },
             onExportJson = { backupLaunchers.exportJson() },
             onExportCsv = { backupLaunchers.exportCsv() },

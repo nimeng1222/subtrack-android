@@ -44,6 +44,10 @@ data class Subscription(
     val isDeleted: Boolean get() = deletedAtUtcMillis != null
     val isForecastIncluded: Boolean
         get() = !isDeleted && (status == SubscriptionStatus.ACTIVE || status == SubscriptionStatus.TRIAL)
+
+    /** 当前有效到期/扣费日：试用状态以 trialEndDate 为准（缺失时回退 nextChargeDate）。 */
+    fun currentChargeDate(): LocalDate? =
+        if (status == SubscriptionStatus.TRIAL) trialEndDate ?: nextChargeDate else nextChargeDate
 }
 
 data class MonthlySummary(

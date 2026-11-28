@@ -101,6 +101,9 @@ class SyncEngine(
             override suspend fun upload(vaultId: String, token: String, item: SyncOutboxEntity): Long {
                 guard(); val result = wire.upload(token, item); guard(); return result
             }
+            override suspend fun uploadBatch(vaultId: String, token: String, items: List<SyncOutboxEntity>): List<Long> {
+                guard(); val result = wire.uploadBatch(token, items); guard(); return result
+            }
             override suspend fun changes(vaultId: String, token: String, after: Long, limit: Int): SyncPage {
                 guard(); val page = wire.changes(token, after, limit); guard(); return page
             }

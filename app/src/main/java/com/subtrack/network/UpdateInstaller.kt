@@ -11,24 +11,35 @@ import java.security.MessageDigest
 
 class UpdateInstaller(private val context: Context, private val transport: NetworkTransport) {
     suspend fun download(manifest: UpdateManifest): File {
-        // GitHub 资产会 302 到 objects.githubusercontent.com；只允许 GitHub 自家的跳转主机。
-        val bytes = transport.request(
-            manifest.downloadUrl,
-            maxBytes = UpdateVerifier.MAX_APK.toInt(),
-            userAgent = "SubTrack-Android/${com.subtrack.BuildConfig.VERSION_NAME}",
-            redirectHosts = GithubRelease.DOWNLOAD_HOSTS,
-        )
-        require(bytes.size.toLong() == manifest.sizeBytes) { "下载大小与签名清单不一致" }
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        // 自签清单一定带哈希；GitHub 只有在资产有 digest 时才带，没有就跳过这一步——
-        // 但大小、包名、版本码与**证书必须与当前安装一致**仍然一条不少。
-        require(manifest.sha256.isBlank() || hash == manifest.sha256) { "APK SHA-256 校验失败" }
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val temp = File(dir, "candidate.tmp").apply { delete() }
         val file = File(dir, "candidate.apk")
-        file.writeBytes(bytes)
-        try { verifyPackage(file, manifest) }
-        catch (e: Exception) { file.delete(); throw e }
-        return file
+        try {
+            // 流式下载并同步计算 SHA-256，避免 64MB 安装包撑爆堆内存；
+            // GitHub 资产会 302 到 objects.githubusercontent.com，只允许 GitHub 自家的跳转主机。
+            val result = transport.downloadToFile(
+                url = manifest.downloadUrl,
+                destination = temp,
+                maxBytes = UpdateVerifier.MAX_APK,
+                userAgent = "SubTrack-Android/${com.subtrack.BuildConfig.VERSION_NAME}",
+                redirectHosts = GithubRelease.DOWNLOAD_HOSTS,
+            )
+            require(result.bytesWritten == manifest.sizeBytes) { "下载大小与签名清单不一致" }
+            // 自签清单一定带哈希；GitHub 只有在资产有 digest 时才带，没有就跳过这一步——
+            // 但大小、包名、版本码与**证书必须与当前安装一致**仍然一条不少。
+            require(manifest.sha256.isBlank() || result.sha256Hex == manifest.sha256) { "APK SHA-256 校验失败" }
+            verifyPackage(temp, manifest)
+            file.delete()
+            if (!temp.renameTo(file)) {
+                temp.copyTo(file, overwrite = true)
+                temp.delete()
+            }
+            return file
+        } catch (e: Exception) {
+            temp.delete()
+            file.delete()
+            throw e
+        }
     }
 
     @Suppress("DEPRECATION")

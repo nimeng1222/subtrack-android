@@ -12,13 +12,19 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
+import com.subtrack.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,13 +78,15 @@ fun CalendarScreen(
     today: LocalDate,
     onOpen: (Subscription) -> Unit,
     onSelectTab: (Int) -> Unit,
+    fxRates: Map<String, Long>? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     var month by remember { mutableStateOf(YearMonth.of(today.year, today.monthValue)) }
-    val bills = remember(subscriptions, month) { BillingCalendar.month(subscriptions, month) }
+    val bills = remember(subscriptions, month, fxRates) { BillingCalendar.month(subscriptions, month, fxRates) }
     var selected by remember(month) { mutableStateOf<LocalDate?>(null) }
 
-    val yearTotals = remember(subscriptions, month.year) {
-        BillingCalendar.monthlyTotals(subscriptions, month.year)
+    val yearTotals = remember(subscriptions, month.year, fxRates) {
+        BillingCalendar.monthlyTotals(subscriptions, month.year, fxRates)
     }
     val maxDay = bills.values.maxOfOrNull { it.totalMinor } ?: 0L
 
@@ -88,6 +96,28 @@ fun CalendarScreen(
                 Modifier.fillMaxSize().statusBarsPadding(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 130.dp),
             ) {
+                if (onBack != null) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().height(44.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                Modifier.clickable(onClick = onBack).padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_back),
+                                    contentDescription = "返回",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = Accent,
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text("返回", style = TextStyle(fontSize = 17.sp, color = Accent))
+                            }
+                        }
+                    }
+                }
                 item { Title("账单日历") }
                 item {
                     Spacer(Modifier.height(10.dp))
@@ -118,9 +148,11 @@ fun CalendarScreen(
                 selected?.let { date ->
                     item {
                         Spacer(Modifier.height(14.dp))
+                        val dayBill = bills[date]
                         DayDetail(
                             date = date,
-                            subs = bills[date]?.subscriptions.orEmpty(),
+                            subs = dayBill?.subscriptions.orEmpty(),
+                            dayTotalMinor = dayBill?.totalMinor,
                             onOpen = onOpen,
                         )
                     }
@@ -180,8 +212,8 @@ private fun MonthSwitcher(
 private fun NavButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .width(32.dp)
-            .height(32.dp)
+            .widthIn(min = 48.dp)
+            .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(SegmentBg)
             .clickable(onClick = onClick),
