@@ -158,6 +158,7 @@ private fun BudgetSheet(
             error = error,
             keyboardType = KeyboardType.Decimal,
             tag = "budget-input",
+            horizontalPadding = 0.dp,
         )
     }
 }

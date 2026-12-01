@@ -13,29 +13,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 import com.subtrack.ui.theme.Accent
 import com.subtrack.ui.theme.Ink
 import com.subtrack.ui.theme.InkSecondary
 import com.subtrack.ui.theme.InkTertiary
 import com.subtrack.ui.theme.SegmentBg
+import java.time.LocalDate
 
-/**
- * 编辑页的"更多设置"折叠区：自动续费、试用、单条提醒提前量、备注。
- * 单独一个文件是因为这块字段多但彼此独立，留在 EditorSheet 里会把主流程冲淡。
- */
 @Composable
 internal fun MoreSettings(
     autoRenew: Boolean,
@@ -59,18 +56,19 @@ internal fun MoreSettings(
             if (isTrial) {
                 InsetLine()
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "试用结束日",
-                        style = TextStyle(fontSize = 15.sp, color = Ink),
+                        style = TextStyle(fontSize = 16.sp, color = Ink),
                         modifier = Modifier.weight(1f),
                     )
                     Stepper(
                         "${trialEnd.monthValue}月${trialEnd.dayOfMonth}日",
                         onDelta = { delta -> onTrialEnd(trialEnd.plusDays(delta)) },
                         onOpen = { pickingTrialEnd = true },
+                        highlight = true,
                         tag = "editor-trial-date",
                     )
                 }
@@ -80,15 +78,15 @@ internal fun MoreSettings(
 
         FieldSurface {
             Text("提醒提前量（覆盖全局默认）", style = TextStyle(fontSize = 13.sp, color = InkSecondary))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row {
                 listOf(0, 1, 3, 7, 14).forEach { d ->
                     val selected = offsets.contains(d)
                     Box(
                         Modifier
                             .padding(end = 8.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) Accent else SegmentBg)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) com.subtrack.ui.theme.PrimaryAction else SegmentBg)
                             .clickable {
                                 val next = if (selected) offsets - d else offsets + d
                                 val onDay = next.contains(0)
@@ -97,11 +95,15 @@ internal fun MoreSettings(
                                     listOfNotNull(ahead, if (onDay) 0 else null).ifEmpty { listOf(0) },
                                 )
                             }
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
                         Text(
                             if (d == 0) "当天" else "$d 天",
-                            style = TextStyle(fontSize = 12.sp, color = if (selected) Color.White else Ink),
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                color = if (selected) com.subtrack.ui.theme.OnPrimaryAction else Ink,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
                         )
                     }
                 }
@@ -111,7 +113,7 @@ internal fun MoreSettings(
 
         FieldSurface {
             Text("备注（可选）", style = TextStyle(fontSize = 13.sp, color = InkSecondary))
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             BasicTextField(
                 value = note,
                 onValueChange = { if (it.length <= 200) onNote(it) },
@@ -145,5 +147,4 @@ internal fun MoreSettings(
             onDismiss = { pickingTrialEnd = false },
         )
     }
-
 }

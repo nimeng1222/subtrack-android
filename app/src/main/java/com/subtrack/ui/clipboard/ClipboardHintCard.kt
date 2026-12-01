@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.subtrack.R
 import com.subtrack.core.money.Money
 import com.subtrack.domain.parse.PaymentTextParser
+import com.subtrack.ui.components.CategoryBadge
 import com.subtrack.ui.components.GlassCard
 import com.subtrack.ui.theme.Accent
 import com.subtrack.ui.theme.Ink
@@ -32,35 +33,16 @@ import com.subtrack.ui.theme.InkSecondary
 import com.subtrack.ui.theme.SegmentBg
 import com.subtrack.ui.theme.Warning
 
-/**
- * 剪贴板识别提示条。
- *
- * 产品判断：这是"少点两下"的辅助，不是主角。所以
- * - 只在真的解析出金额时才出现（没识别成功就什么都不显示）；
- * - 用户点"填入"才用，绝不自动改数据；
- * - 可一键忽略，忽略后本轮不再提示。
- */
+/** 剪贴板识别提示卡（Apple 胶囊操作风格）。 */
 @Composable
 fun ClipboardHintCard(
     parsed: PaymentTextParser.Parsed,
     onUse: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    GlassCard(corner = 18.dp, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), alpha = 0.78f) {
+    GlassCard(corner = 16.dp, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Box(
-                Modifier
-                    .width(30.dp)
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Accent.copy(alpha = 0.13f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "贴",
-                    style = TextStyle(fontSize = 14.sp, color = Accent, fontWeight = FontWeight.SemiBold),
-                )
-            }
+            CategoryBadge(R.drawable.ic_receipt, Accent, 32.dp)
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -86,25 +68,25 @@ fun ClipboardHintCard(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Text(
-                "填入",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Accent)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(com.subtrack.ui.theme.PrimaryAction)
                     .clickable(onClick = onUse)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                style = TextStyle(fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium),
-            )
+            ) {
+                Text("填入", style = TextStyle(fontSize = 13.sp, color = com.subtrack.ui.theme.OnPrimaryAction, fontWeight = FontWeight.SemiBold))
+            }
             Spacer(Modifier.width(6.dp))
-            Text(
-                "不用",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
                     .background(SegmentBg)
                     .clickable(onClick = onDismiss)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
-                style = TextStyle(fontSize = 13.sp, color = InkSecondary),
-            )
+            ) {
+                Text("不用", style = TextStyle(fontSize = 13.sp, color = InkSecondary))
+            }
         }
     }
 }

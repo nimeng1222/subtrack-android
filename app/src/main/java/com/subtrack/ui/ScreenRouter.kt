@@ -108,6 +108,7 @@ fun ScreenRouter(
             onSelectTab = onSelectTab,
             onSnooze = onSnooze,
             onMute = onMute,
+            onAdd = onAdd,
         )
 
         showCalendar -> com.subtrack.ui.calendar.CalendarScreen(
@@ -117,6 +118,7 @@ fun ScreenRouter(
             onSelectTab = onSelectTab,
             fxRates = fxRates,
             onBack = onCloseCalendar,
+            onAdd = onAdd,
         )
 
         tab == 0 -> HomeScreen(
@@ -160,6 +162,7 @@ fun ScreenRouter(
             onOpenBreakdown = onOpenBreakdown,
             onOpenCalendar = onOpenCalendar,
             onSelectTab = onSelectTab,
+            onAdd = onAdd,
         )
 
         tab == 2 -> com.subtrack.ui.ai.AiScreen(
@@ -167,6 +170,7 @@ fun ScreenRouter(
             onOpenSettings = { onNavigateSettings(com.subtrack.ui.settings.SettingsRoute.NETWORK) },
             onSelectTab = onSelectTab,
             onSelectModel = onSelectAiModel,
+            onAdd = onAdd,
         )
 
         else -> com.subtrack.ui.settings.SettingsHost(
@@ -182,6 +186,7 @@ fun ScreenRouter(
             onImportCsv = onImportCsv,
             onSendTestNotification = onSendTestNotification,
             onSelectTab = onSelectTab,
+            onAdd = onAdd,
         )
     }
 }

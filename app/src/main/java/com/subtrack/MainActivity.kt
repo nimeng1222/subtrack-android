@@ -63,6 +63,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 else ->
                     androidx.compose.foundation.isSystemInDarkTheme()
             }
+            androidx.compose.runtime.SideEffect {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
+            }
             SubTrackTheme(darkTheme = dark) {
                 LockGate(settingsState) {
                     val targetId by pendingOpenSubscriptionId.collectAsState()

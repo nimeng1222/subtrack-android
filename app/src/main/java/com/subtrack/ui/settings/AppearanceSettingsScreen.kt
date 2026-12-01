@@ -28,7 +28,7 @@ internal fun AppearanceSettingsScreen(
     SettingsPage(title = "显示与外观", onBack = onBack, listTag = "appearance-settings-list") {
         Column(Modifier.fillMaxWidth()) {
             SettingsGroup(title = "外观模式") {
-                androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+                androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                     SettingsSegmented(
                         options = labels,
                         selected = modes.indexOf(settings.themeMode).coerceAtLeast(0),

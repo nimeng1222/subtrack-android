@@ -173,17 +173,17 @@ fun MessageOverlay(message: UiMessage, onDismiss: () -> Unit) {
         }
 
         is UiMessage.Toast -> {
-            Box(Modifier.fillMaxSize().padding(bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.fillMaxSize().padding(bottom = 112.dp), contentAlignment = Alignment.BottomCenter) {
                 Text(
                     message.text,
                     modifier = Modifier
                         .padding(horizontal = 24.dp)
-                        .nativeShadow(14.dp, blur = 18.dp, dy = 8.dp, color = 0x240F172A)
-                        .clip(RoundedCornerShape(14.dp))
+                        .nativeShadow(999.dp, blur = 18.dp, dy = 8.dp, color = 0x24000000)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF1C1C1E).copy(alpha = 0.94f))
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    style = TextStyle(fontSize = 14.sp, color = Color.White),
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White),
                 )
             }
         }

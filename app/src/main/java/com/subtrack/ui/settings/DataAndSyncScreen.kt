@@ -40,6 +40,7 @@ internal fun DataAndSyncScreen(
                     icon = R.drawable.ic_receipt,
                     title = "导出备份",
                     status = "含订阅与流水",
+                    iconColor = com.subtrack.ui.theme.Accent,
                     tag = "action-export-json",
                     onClick = onExportJson,
                 )
@@ -48,6 +49,7 @@ internal fun DataAndSyncScreen(
                     icon = R.drawable.ic_import,
                     title = "导入备份",
                     status = "先预览再导入",
+                    iconColor = com.subtrack.ui.theme.Success,
                     tag = "action-import-json",
                     onClick = onImportJson,
                 )
@@ -63,6 +65,7 @@ internal fun DataAndSyncScreen(
                     icon = R.drawable.ic_grid,
                     title = "导出 CSV",
                     status = "可在 Excel 打开",
+                    iconColor = com.subtrack.ui.theme.Teal,
                     tag = "action-export-csv",
                     onClick = onExportCsv,
                 )
@@ -71,6 +74,7 @@ internal fun DataAndSyncScreen(
                     icon = R.drawable.ic_import,
                     title = "导入 CSV",
                     status = "跳过已存在条目",
+                    iconColor = com.subtrack.ui.theme.Indigo,
                     tag = "action-import-csv",
                     onClick = onImportCsv,
                 )

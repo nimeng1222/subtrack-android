@@ -17,11 +17,12 @@ import androidx.compose.ui.unit.sp
 import com.subtrack.R
 
 /**
- * 设计 Token。
+ * Apple Titanium Editorial 设计 Token（A 钛金卡包 × C 极简排印融合体系）。
  *
- * 用 [SubTrackColors] + CompositionLocal 而不是直接读全局常量，
- * 是为了让深色模式成为"换一套 Token"而不是"每个页面加 if (isDark)"。
- * 所有 UI 一律通过 `SubTrackTheme.colors.xxx` 取色，禁止再写 `Color(0x...)`。
+ * 彻底抛弃“灰底堆白框”的传统表单皮肤：
+ * - 浅色：纯白开放式画布 (#FFFFFF) + 极轻瓷灰控件表面 (#F4F4F6) + 0.5dp 瑞士发丝线 + 深空钛金主卡；
+ * - 深色：深邃曜石黑画布 (#09090B) + 微抬暗岩表面 (#141417) + 亮钛金主卡；
+ * - 强对比黑白主操作（浅色炭黑按钮 / 深色纯白按钮），苹果蓝仅用于语义链接与焦点，琥珀仅用于到期/待确认。
  */
 @Immutable
 data class SubTrackColors(
@@ -33,92 +34,124 @@ data class SubTrackColors(
     val ink: Color,
     val inkSecondary: Color,
     val inkTertiary: Color,
+    /** 主交互高对比色（浅色炭黑 / 深色纯白），用于主按钮、激活指示条与悬浮 `+` 球。 */
+    val primaryAction: Color,
+    val onPrimaryAction: Color,
+    /** 苹果系统蓝，用于返回链接、编辑/重算文本动作与聚焦光标。 */
     val accent: Color,
     val success: Color,
     val warning: Color,
     val danger: Color,
+    val indigo: Color,
+    val teal: Color,
+    val pink: Color,
     val chevron: Color,
     val separator: Color,
-    /** 玻璃卡填充（浅色下白、深色下浅白），带 alpha 由使用处决定。 */
+    /** 局部轻卡片/通行证表面（浅色 #FFFFFF 配细描边，深色 #141417 配细描边）。 */
     val glass: Color,
-    /** 玻璃卡内描边。 */
+    /** 极细描边色（0.75dp）。 */
     val glassStroke: Color,
-    /** 输入框/分组的浅底（等价 iOS 的 secondarySystemBackground）。 */
+    /** 输入框/次级浅填表面。 */
     val fieldBg: Color,
-    /** 分段控件底。 */
+    /** 分段轨道与次级胶囊底。 */
     val segmentBg: Color,
-    /** Sheet / 弹层的不透明底。 */
+    /** 浮起滑块表面。 */
+    val elevatedSurface: Color,
+    /** 弹层 / 对话框不透明主表面。 */
     val sheetBg: Color,
-    /** 次级表面（Tab、提示条）。 */
+    /** 次级温和表面（横向票据底 / 助手消息底 / 轻区块）。 */
     val surfaceSecondary: Color,
+    /** Apple Titanium Card 三段渐变色。 */
+    val titaniumStart: Color,
+    val titaniumMid: Color,
+    val titaniumEnd: Color,
+    /** 底部悬浮胶囊 Dock 表面与描边。 */
+    val liquidGlassBg: Color,
+    val liquidGlassBorder: Color,
+    val liquidActivePill: Color,
     val isDark: Boolean,
 )
 
 private val LightColors = SubTrackColors(
-    pageBg = Color(0xFFF2F4F8),
-    sky = Color(0xFF7DD3FC),
-    blueSoft = Color(0xFF93C5FD),
-    mint = Color(0xFF99F6E4),
-    cyanSoft = Color(0xFFBAE6FD),
-    ink = Color(0xFF0B0F14),
-    inkSecondary = Color(0xFF86868B),
-    inkTertiary = Color(0xFFAEAEB2),
-    accent = Color(0xFF0A7CFF),
+    pageBg = Color(0xFFFFFFFF),
+    sky = Color(0xFF007AFF),
+    blueSoft = Color(0xFF5AC8FA),
+    mint = Color(0xFF30B0C7),
+    cyanSoft = Color(0xFF32ADE6),
+    ink = Color(0xFF0A0A0C),
+    inkSecondary = Color(0xFF71717A),
+    inkTertiary = Color(0xFFA1A1AA),
+    primaryAction = Color(0xFF111114),
+    onPrimaryAction = Color(0xFFFFFFFF),
+    accent = Color(0xFF007AFF),
     success = Color(0xFF34C759),
     warning = Color(0xFFFF9500),
     danger = Color(0xFFFF3B30),
-    chevron = Color(0xFFC4C4C9),
-    separator = Color(0x1F3C3C43),
+    indigo = Color(0xFF5856D6),
+    teal = Color(0xFF30B0C7),
+    pink = Color(0xFFFF2D55),
+    chevron = Color(0xFFC4C4CC),
+    separator = Color(0x14000000),
     glass = Color(0xFFFFFFFF),
-    glassStroke = Color(0xFFFFFFFF),
-    fieldBg = Color(0xFFF7F8FB),
-    segmentBg = Color(0xFFEFEFF4),
+    glassStroke = Color(0x14000000),
+    fieldBg = Color(0xFFF4F4F6),
+    segmentBg = Color(0xFFF2F2F5),
+    elevatedSurface = Color(0xFFFFFFFF),
     sheetBg = Color(0xFFFFFFFF),
-    surfaceSecondary = Color(0xFFF9F9FB),
+    surfaceSecondary = Color(0xFFF6F6F8),
+    titaniumStart = Color(0xFF1A1B21),
+    titaniumMid = Color(0xFF2B2E39),
+    titaniumEnd = Color(0xFF121318),
+    liquidGlassBg = Color(0xF0FFFFFF),
+    liquidGlassBorder = Color(0x17000000),
+    liquidActivePill = Color(0xFF0A0A0C).copy(alpha = 0.07f),
     isDark = false,
 )
 
-/**
- * 深色 Token。对齐 DIRECTION.md §5 与 §8：深色下不反相、不发光，
- * 强调色从 #007AFF 换 #0A84FF（深色背景上对比度更好）。
- */
 private val DarkColors = SubTrackColors(
-    pageBg = Color(0xFF000000),
-    sky = Color(0xFF0C4A6E),
-    blueSoft = Color(0xFF1E3A8A),
-    mint = Color(0xFF134E4A),
-    cyanSoft = Color(0xFF155E75),
-    ink = Color(0xFFF5F5F7),
-    inkSecondary = Color(0xFF98989F),
-    inkTertiary = Color(0xFF636366),
+    pageBg = Color(0xFF09090B),
+    sky = Color(0xFF0A84FF),
+    blueSoft = Color(0xFF64D2FF),
+    mint = Color(0xFF40CBE0),
+    cyanSoft = Color(0xFF5AC8FA),
+    ink = Color(0xFFFAFAFA),
+    inkSecondary = Color(0xFF8E8E98),
+    inkTertiary = Color(0xFF52525B),
+    primaryAction = Color(0xFFFAFAFA),
+    onPrimaryAction = Color(0xFF09090B),
     accent = Color(0xFF0A84FF),
     success = Color(0xFF30D158),
     warning = Color(0xFFFF9F0A),
     danger = Color(0xFFFF453A),
-    chevron = Color(0xFF5A5A5E),
-    separator = Color(0x33FFFFFF),
-    // 深色玻璃：用很淡的白叠在黑底上，模拟"亚克力"而不是灰卡
-    glass = Color(0xFF1C1C1E),
-    glassStroke = Color(0x1FFFFFFF),
-    fieldBg = Color(0xFF1C1C1E),
-    segmentBg = Color(0xFF2C2C2E),
-    sheetBg = Color(0xFF1C1C1E),
-    surfaceSecondary = Color(0xFF2C2C2E),
+    indigo = Color(0xFF5E5CE6),
+    teal = Color(0xFF40CBE0),
+    pink = Color(0xFFFF375F),
+    chevron = Color(0xFF52525B),
+    separator = Color(0x1AFFFFFF),
+    glass = Color(0xFF141417),
+    glassStroke = Color(0x1CFFFFFF),
+    fieldBg = Color(0xFF1C1C20),
+    segmentBg = Color(0xFF1C1C20),
+    elevatedSurface = Color(0xFF2C2C32),
+    sheetBg = Color(0xFF121215),
+    surfaceSecondary = Color(0xFF151519),
+    titaniumStart = Color(0xFF23252F),
+    titaniumMid = Color(0xFF343847),
+    titaniumEnd = Color(0xFF171820),
+    liquidGlassBg = Color(0xEB18181C),
+    liquidGlassBorder = Color(0x26FFFFFF),
+    liquidActivePill = Color(0x22FFFFFF),
     isDark = true,
 )
 
 val LocalSubTrackColors = staticCompositionLocalOf { LightColors }
 
-/** 取色入口。UI 层统一 `SubTrackTheme.colors.ink` 这样用。 */
 object SubTrackTheme {
     val colors: SubTrackColors
         @Composable get() = LocalSubTrackColors.current
 }
 
-// ── 兼容层：旧的全局颜色名 → 主题感知的 getter ───────────────
-// 这样 70 处 import 不用改，但取值会自动跟随当前主题（含深色）。
-// 新增代码请直接用 SubTrackTheme.colors.xxx。
-
+// ── 全局主题感知颜色 getter ─────────────────────────────────
 val PageBg: Color @Composable get() = SubTrackTheme.colors.pageBg
 val Sky: Color @Composable get() = SubTrackTheme.colors.sky
 val BlueSoft: Color @Composable get() = SubTrackTheme.colors.blueSoft
@@ -127,31 +160,34 @@ val CyanSoft: Color @Composable get() = SubTrackTheme.colors.cyanSoft
 val Ink: Color @Composable get() = SubTrackTheme.colors.ink
 val InkSecondary: Color @Composable get() = SubTrackTheme.colors.inkSecondary
 val InkTertiary: Color @Composable get() = SubTrackTheme.colors.inkTertiary
+val PrimaryAction: Color @Composable get() = SubTrackTheme.colors.primaryAction
+val OnPrimaryAction: Color @Composable get() = SubTrackTheme.colors.onPrimaryAction
 val Accent: Color @Composable get() = SubTrackTheme.colors.accent
 val Success: Color @Composable get() = SubTrackTheme.colors.success
 val Warning: Color @Composable get() = SubTrackTheme.colors.warning
 val Danger: Color @Composable get() = SubTrackTheme.colors.danger
+val Indigo: Color @Composable get() = SubTrackTheme.colors.indigo
+val Teal: Color @Composable get() = SubTrackTheme.colors.teal
+val Pink: Color @Composable get() = SubTrackTheme.colors.pink
 val Chevron: Color @Composable get() = SubTrackTheme.colors.chevron
 val Separator: Color @Composable get() = SubTrackTheme.colors.separator
 val GlassFill: Color @Composable get() = SubTrackTheme.colors.glass
 val GlassStroke: Color @Composable get() = SubTrackTheme.colors.glassStroke
 val FieldBg: Color @Composable get() = SubTrackTheme.colors.fieldBg
 val SegmentBg: Color @Composable get() = SubTrackTheme.colors.segmentBg
+val ElevatedSurface: Color @Composable get() = SubTrackTheme.colors.elevatedSurface
 val SheetBg: Color @Composable get() = SubTrackTheme.colors.sheetBg
 val SurfaceSecondary: Color @Composable get() = SubTrackTheme.colors.surfaceSecondary
 
-// ── 字体：Inter 子集（含 tnum 等宽数字）─────────────────────────
 private val InterFamily = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold),
 )
 
-/** 表格数字（等宽）——金额右对齐不跳动。 */
 const val TABULAR = "tnum"
 
 private fun num(size: Int, line: Int, weight: FontWeight, spacing: Double = -0.3) = TextStyle(
-    // 拉丁与数字走 Inter，中文自动回落到系统 Noto Sans SC（Inter 不含 CJK）
     fontFamily = InterFamily,
     fontWeight = weight,
     fontSize = size.sp,
@@ -160,25 +196,24 @@ private fun num(size: Int, line: Int, weight: FontWeight, spacing: Double = -0.3
     fontFeatureSettings = TABULAR,
 )
 
-/** 字号阶梯，权重只用 400 / 600 / 700。 */
+/** Apple Editorial 排印字阶。 */
 object Type {
-    val largeTitle = num(34, 41, FontWeight.Bold, -0.7)
+    val largeTitle = num(32, 38, FontWeight.Bold, -0.8)
     val title2 = num(22, 28, FontWeight.Bold, -0.5)
-    val title3 = num(20, 25, FontWeight.SemiBold, -0.4)
-    val headline = num(17, 22, FontWeight.SemiBold, -0.2)
-    val body = num(17, 22, FontWeight.Normal, -0.2)
-    val callout = num(16, 21, FontWeight.Normal, -0.1)
-    val subhead = num(15, 20, FontWeight.Normal, 0.0)
+    val title3 = num(19, 24, FontWeight.SemiBold, -0.35)
+    val headline = num(17, 22, FontWeight.SemiBold, -0.25)
+    val body = num(16, 22, FontWeight.Normal, -0.2)
+    val callout = num(15, 21, FontWeight.Normal, -0.15)
+    val subhead = num(14, 20, FontWeight.Normal, -0.1)
     val footnote = num(13, 18, FontWeight.Normal, 0.0)
     val caption = num(12, 16, FontWeight.Normal, 0.0)
-    val caption2 = num(11, 14, FontWeight.Medium, 0.1)
-    val tabLabel = num(10, 12, FontWeight.Medium, 0.1)
+    val caption2 = num(11, 14, FontWeight.Medium, 0.25)
+    val tabLabel = num(10, 12, FontWeight.SemiBold, 0.05)
 
-    val amountHero = num(34, 38, FontWeight.SemiBold, -0.8)
+    val amountHero = num(40, 44, FontWeight.Bold, -1.4)
     val amountStat = num(19, 23, FontWeight.SemiBold, -0.4)
-    val amountRow = num(17, 22, FontWeight.Normal, -0.2)
+    val amountRow = num(16, 21, FontWeight.SemiBold, -0.3)
 
-    /** 供 Compose 组件直接用（如 Text 的 style 参数）。 */
     fun mono(size: Int, weight: FontWeight = FontWeight.Normal) = num(size, (size * 1.18f).toInt(), weight)
 }
 

@@ -104,7 +104,7 @@ internal fun AboutScreen(
                     },
                     style = ActionStyle.Secondary,
                     enabled = dirty,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 Spacer(Modifier.height(6.dp))
                 androidx.compose.runtime.key(n.updateEnabled, n.updateManifestUrl, n.connectionRevision) {

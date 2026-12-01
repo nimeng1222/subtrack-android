@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -33,9 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,11 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -59,70 +54,61 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.subtrack.R
 import com.subtrack.ui.components.AmbientBackground
+import com.subtrack.ui.components.AppleBackButton
+import com.subtrack.ui.components.AppleSwitch
 import com.subtrack.ui.components.CategoryBadge
 import com.subtrack.ui.components.ChevronIcon
 import com.subtrack.ui.components.DismissibleOverlay
-import com.subtrack.ui.components.GlassCard
+import com.subtrack.ui.components.HairlineDivider
 import com.subtrack.ui.components.InsetDivider
-import com.subtrack.ui.components.SectionHeader
+import com.subtrack.ui.components.nativeShadow
 import com.subtrack.ui.theme.Accent
 import com.subtrack.ui.theme.Danger
+import com.subtrack.ui.theme.ElevatedSurface
 import com.subtrack.ui.theme.FieldBg
+import com.subtrack.ui.theme.GlassStroke
 import com.subtrack.ui.theme.Ink
 import com.subtrack.ui.theme.InkSecondary
 import com.subtrack.ui.theme.InkTertiary
+import com.subtrack.ui.theme.OnPrimaryAction
+import com.subtrack.ui.theme.PrimaryAction
 import com.subtrack.ui.theme.SegmentBg
 import com.subtrack.ui.theme.Separator
 import com.subtrack.ui.theme.SheetBg
 import com.subtrack.ui.theme.SubTrackTheme
 import com.subtrack.ui.theme.Success
+import com.subtrack.ui.theme.SurfaceSecondary
 import com.subtrack.ui.theme.Type
 import com.subtrack.ui.theme.Warning
 
 /**
- * 设置模块的统一组件集。
- *
- * 改版前的设置页一半是自绘行、一半是裸用的 Material 组件，同一层级的输入框圆角/底色/字号
- * 都不一样，读起来像两个人写的。这里把行、开关、值、输入框、按钮、状态提示收敛到一套
- * 尺寸与配色上，所有设置页只允许用这里的组件，避免再次出现两套皮肤。
- *
- * 尺寸约定（改一处即全部生效）：
- * - 页面左右留白 20dp，分组圆角 18dp，分组内行左右 16/14dp；
- * - 图标 30dp（与首页分类徽标同尺寸），文字 16sp，状态 13sp 右对齐最多两行；
- * - 行最小高度 56dp，可点击行整行命中，触控目标不超过 48dp 的下限。
+ * Apple Editorial 设置组件集（无框开放排印）：
+ * 纯白/曜石开放画布 + 瑞士 0.5dp 发丝分割线 + 实色方圆徽标 + 黑白高对比主按钮。
  */
 internal object SettingsMetrics {
     val pagePadding = 20.dp
-    val groupCorner = 18.dp
+    val groupCorner = 16.dp
     val rowIcon = 30.dp
     val rowMinHeight = 56.dp
-    /** 有图标的行，分隔线缩进到标题左缘：16 左内边距 + 30 图标 + 12 间距。 */
-    val iconRowIndent = 58
-    val textRowIndent = 16
+    /** 有图标的行，分隔线缩进到标题左缘：20 左内边距 + 30 图标 + 13 间距。 */
+    val iconRowIndent = 63
+    val textRowIndent = 20
     val statusMaxWidth = 168.dp
 }
 
-/** 状态语气。颜色只作辅助，文字本身必须能独立说明状态。 */
-enum class Tone { Neutral, Success, Warning, Danger, Muted }
+enum class Tone { Neutral, Accent, Success, Warning, Danger, Muted }
 
 @Composable
 internal fun toneColor(tone: Tone): Color = when (tone) {
     Tone.Neutral -> InkSecondary
+    Tone.Accent -> Accent
     Tone.Success -> Success
     Tone.Warning -> Warning
     Tone.Danger -> Danger
     Tone.Muted -> InkTertiary
 }
 
-/**
- * 功能页骨架：统一标题、统一返回、**只有一层滚动容器**（LazyColumn）。
- *
- * 页内容整个作为 LazyColumn 的第一个 item 里的一个 Column：这样页内所有行都参与组合，
- * 无障碍焦点、测试定位与"从功能页返回"都稳定；也彻底避免把 verticalScroll 表单塞进
- * LazyColumn item 里造成的嵌套滚动（改版前同步区就是这个问题）。
- */
 @Composable
 internal fun SettingsPage(
     title: String,
@@ -134,15 +120,18 @@ internal fun SettingsPage(
 ) {
     AmbientBackground {
         Column(Modifier.fillMaxSize()) {
-            // 标题与返回固定在顶部：长页面（联网与 AI、同步管理）滚到底部时也要能一步返回，
-            // 不能把返回按钮一起滚走。
             Column(
                 Modifier
                     .statusBarsPadding()
-                    .padding(start = SettingsMetrics.pagePadding, end = SettingsMetrics.pagePadding, top = 8.dp),
+                    .padding(
+                        start = if (onBack == null) SettingsMetrics.pagePadding else 16.dp,
+                        end = SettingsMetrics.pagePadding,
+                        top = if (onBack == null) 12.dp else 4.dp,
+                    ),
             ) {
                 SettingsTopBar(title, onBack)
             }
+            if (onBack != null) HairlineDivider()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,19 +139,12 @@ internal fun SettingsPage(
                     .imePadding()
                     .then(if (listTag != null) Modifier.testTag(listTag) else Modifier),
                 state = listState,
-                contentPadding = PaddingValues(
-                    start = SettingsMetrics.pagePadding,
-                    end = SettingsMetrics.pagePadding,
-                    top = 10.dp,
-                    bottom = 40.dp,
-                ),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
             ) {
                 item("settings-page-content") {
                     Column(Modifier.fillMaxWidth()) { content() }
                 }
             }
-            // 底部 Tab 栏占据自己的高度，而不是浮在内容上：内容不会被遮住，
-            // 也不会出现"最后一行被渐隐吃掉"的情况。
             bottomContent?.invoke(this)
         }
     }
@@ -170,48 +152,49 @@ internal fun SettingsPage(
 
 @Composable
 private fun SettingsTopBar(title: String, onBack: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) {
-            Box(
-                Modifier
-                    // 触控目标 48dp（图形 19dp，圆形底 40dp 视觉）
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack)
-                    .testTag("settings-back"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_back),
-                    contentDescription = "返回设置",
-                    tint = Ink,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-        }
+    if (onBack == null) {
         Text(
             title,
-            style = Type.title2,
+            style = Type.largeTitle,
             color = Ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         )
-        if (onBack == null) Spacer(Modifier.height(8.dp))
+    } else {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppleBackButton(
+                label = "返回",
+                onClick = onBack,
+                tag = "settings-back",
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                title,
+                style = Type.headline,
+                color = Ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
 @Composable
 internal fun SettingsSectionLabel(text: String) {
-    SectionHeader(text)
-    Spacer(Modifier.height(8.dp))
+    Text(
+        text = text,
+        style = Type.caption2.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+        color = InkSecondary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+    )
 }
 
-/**
- * 分组卡片。[title] 为分组名，[footer] 是紧跟卡片的一行说明。
- * 组内分隔线统一由行组件自己画，调用方只负责把行按顺序放进来。
- */
+/** 无框开放式分组：不再套外层盒子，靠紧凑标题与上下发丝线形成清爽排印层次。 */
 @Composable
 internal fun SettingsGroup(
     modifier: Modifier = Modifier,
@@ -219,38 +202,37 @@ internal fun SettingsGroup(
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (title != null) SettingsSectionLabel(title)
-    GlassCard(padding = PaddingValues(0.dp), corner = SettingsMetrics.groupCorner, modifier = modifier) {
+    Column(modifier.fillMaxWidth()) {
+        if (title != null) SettingsSectionLabel(title)
+        HairlineDivider()
         Column(Modifier.fillMaxWidth()) { content() }
+        HairlineDivider()
+        if (footer != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                footer,
+                style = Type.caption.copy(lineHeight = 18.sp),
+                color = InkSecondary,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
     }
-    if (footer != null) {
-        Spacer(Modifier.height(7.dp))
-        Text(
-            footer,
-            style = Type.caption.copy(lineHeight = 17.sp),
-            color = InkSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-    }
-    Spacer(Modifier.height(22.dp))
 }
 
-/** 组内分隔线：有图标缩进到标题左缘，无图标缩进 16dp。 */
 @Composable
 internal fun SettingsDivider(withIcon: Boolean = true) {
     InsetDivider(if (withIcon) SettingsMetrics.iconRowIndent else SettingsMetrics.textRowIndent)
 }
 
-/**
- * 导航行：图标 + 标题 + 右侧状态 + 箭头。状态最多两行，宽度有上限，
- * 所以长标题（中文长名字/大字体）只会换行，不会被状态挤没。
- */
 @Composable
 internal fun SettingsNavRow(
     icon: Int,
     title: String,
     status: String,
     tone: Tone = Tone.Neutral,
+    iconColor: Color = Accent,
+    iconBrush: Brush? = null,
     tag: String? = null,
     onClick: () -> Unit,
 ) {
@@ -260,15 +242,14 @@ internal fun SettingsNavRow(
             .heightIn(min = SettingsMetrics.rowMinHeight)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 图标颜色只表达"这是设置入口"，不随状态变：否则同一组里会一半蓝一半灰，像两套组件。
-        CategoryBadge(icon, Accent, SettingsMetrics.rowIcon)
-        Spacer(Modifier.width(12.dp))
+        CategoryBadge(icon, iconColor, SettingsMetrics.rowIcon, brush = iconBrush)
+        Spacer(Modifier.width(13.dp))
         Text(
             title,
-            style = Type.callout,
+            style = Type.body.copy(fontWeight = FontWeight.Medium),
             color = Ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -284,12 +265,11 @@ internal fun SettingsNavRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = SettingsMetrics.statusMaxWidth),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(7.dp))
         ChevronIcon()
     }
 }
 
-/** 开关行：整行可点，开关只做视觉，避免"点行无效、只有开关生效"的割裂。 */
 @Composable
 internal fun SettingsToggleRow(
     title: String,
@@ -302,36 +282,24 @@ internal fun SettingsToggleRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = SettingsMetrics.rowMinHeight)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(enabled = enabled) { onToggle(!checked) }
-            .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = Type.callout, color = if (enabled) Ink else InkTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = if (enabled) Ink else InkTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(subtitle, style = Type.caption.copy(lineHeight = 17.sp), color = InkSecondary)
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Accent,
-                checkedBorderColor = Accent,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = SegmentBg,
-                uncheckedBorderColor = Separator,
-            ),
-        )
+        Spacer(Modifier.width(12.dp))
+        AppleSwitch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
 }
 
-/** 值行：标题 + 右值（可点进入编辑），没有箭头表示"只读"。 */
 @Composable
 internal fun SettingsValueRow(
     title: String,
@@ -343,13 +311,13 @@ internal fun SettingsValueRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = SettingsMetrics.rowMinHeight)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = Type.callout, color = Ink, modifier = Modifier.weight(1f), maxLines = 2)
+        Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = Ink, modifier = Modifier.weight(1f), maxLines = 2)
         Spacer(Modifier.width(10.dp))
         Text(
             value,
@@ -361,7 +329,7 @@ internal fun SettingsValueRow(
             modifier = Modifier.widthIn(max = SettingsMetrics.statusMaxWidth),
         )
         if (onClick != null) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(7.dp))
             ChevronIcon()
         }
     }
@@ -369,7 +337,6 @@ internal fun SettingsValueRow(
 
 enum class ActionStyle { Primary, Secondary, Danger }
 
-/** 主/次/危险按钮。三者尺寸一致，颜色与层级不同；危险按钮永远不放在主操作位。 */
 @Composable
 internal fun SettingsButton(
     text: String,
@@ -379,17 +346,15 @@ internal fun SettingsButton(
     enabled: Boolean = true,
     tag: String? = null,
 ) {
-    val shape = RoundedCornerShape(13.dp)
-    // 次按钮用"浅强调底 + 强调色文字"，与输入框（浅灰底 + 灰描边 + 左对齐占位符）区分开，
-    // 否则一排次按钮读起来像一排空输入框。
+    val shape = RoundedCornerShape(999.dp)
     val background = when (style) {
-        ActionStyle.Primary -> if (enabled) Accent else Accent.copy(alpha = 0.14f)
-        ActionStyle.Secondary -> if (enabled) Accent.copy(alpha = 0.10f) else Color.Transparent
+        ActionStyle.Primary -> if (enabled) PrimaryAction else PrimaryAction.copy(alpha = 0.22f)
+        ActionStyle.Secondary -> if (enabled) SegmentBg else SegmentBg.copy(alpha = 0.45f)
         ActionStyle.Danger -> if (enabled) Danger.copy(alpha = 0.12f) else Danger.copy(alpha = 0.06f)
     }
     val textColor = when (style) {
-        ActionStyle.Primary -> if (enabled) Color.White else Accent.copy(alpha = 0.55f)
-        ActionStyle.Secondary -> if (enabled) Accent else InkTertiary
+        ActionStyle.Primary -> if (enabled) OnPrimaryAction else OnPrimaryAction.copy(alpha = 0.65f)
+        ActionStyle.Secondary -> if (enabled) Ink else InkTertiary
         ActionStyle.Danger -> if (enabled) Danger else Danger.copy(alpha = 0.5f)
     }
     Box(
@@ -399,16 +364,14 @@ internal fun SettingsButton(
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clip(shape)
             .background(background)
-
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = textColor, textAlign = TextAlign.Center)
     }
 }
 
-/** 行内文字动作：用于"去开启""清除"这类次操作，最小高度仍保证 48dp。 */
 @Composable
 internal fun SettingsTextAction(
     text: String,
@@ -419,35 +382,33 @@ internal fun SettingsTextAction(
 ) {
     Box(
         Modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            style = Type.footnote.copy(fontWeight = FontWeight.Medium),
+            style = Type.subhead.copy(fontWeight = FontWeight.SemiBold),
             color = if (enabled) toneColor(tone) else InkTertiary,
             maxLines = 1,
         )
     }
 }
 
-/** 按钮排：主操作占满一行，次操作并排在下一行，避免一排蓝色 TextButton 当交互。 */
 @Composable
 internal fun SettingsButtonCluster(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
         content()
     }
 }
 
-/** 与行左内边距对齐的内容块（按钮、字段说明等直接放进分组卡片时用）。 */
 @Composable
 internal fun SettingsPaddedContent(
-    horizontal: Dp = 16.dp,
-    top: Dp = 4.dp,
+    horizontal: Dp = 20.dp,
+    top: Dp = 6.dp,
     bottom: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -456,10 +417,6 @@ internal fun SettingsPaddedContent(
     }
 }
 
-/**
- * 统一输入框：标签在上、错误紧贴字段、助手说明在下。
- * 不用裸的 OutlinedTextField——它的描边/内边距与本应用的自绘行不是一套语言。
- */
 @Composable
 internal fun SettingsTextField(
     value: String,
@@ -474,18 +431,23 @@ internal fun SettingsTextField(
     enabled: Boolean = true,
     tag: String? = null,
     singleLine: Boolean = true,
+    horizontalPadding: Dp = 20.dp,
 ) {
     val dangerColor = Danger
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(label, style = Type.caption, color = InkSecondary)
+    Column(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp)) {
+        Text(label, style = Type.caption.copy(fontWeight = FontWeight.Medium), color = InkSecondary)
         Spacer(Modifier.height(6.dp))
         Box(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 46.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (enabled) FieldBg else SegmentBg.copy(alpha = 0.5f))
-                .border(1.dp, if (error != null) dangerColor else Separator, RoundedCornerShape(12.dp))
+                .border(
+                    width = if (error != null) 1.dp else 0.75.dp,
+                    color = if (error != null) dangerColor else GlassStroke,
+                    shape = RoundedCornerShape(12.dp),
+                )
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -517,7 +479,6 @@ internal fun SettingsTextField(
     }
 }
 
-/** 状态条：说明当前能力是否可用，并给出唯一动作。 */
 @Composable
 internal fun SettingsStatusCard(
     tone: Tone,
@@ -525,40 +486,54 @@ internal fun SettingsStatusCard(
     body: String,
     action: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    GlassCard(padding = PaddingValues(16.dp), corner = SettingsMetrics.groupCorner) {
+    val bg = when (tone) {
+        Tone.Warning -> Warning.copy(alpha = if (SubTrackTheme.colors.isDark) 0.14f else 0.09f)
+        Tone.Danger -> Danger.copy(alpha = if (SubTrackTheme.colors.isDark) 0.14f else 0.09f)
+        else -> SurfaceSecondary
+    }
+    val stroke = when (tone) {
+        Tone.Warning -> Warning.copy(alpha = 0.28f)
+        Tone.Danger -> Danger.copy(alpha = 0.28f)
+        else -> GlassStroke
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(0.75.dp, stroke, RoundedCornerShape(16.dp))
+            .padding(15.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(toneColor(tone)))
             Spacer(Modifier.width(9.dp))
             Text(title, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Ink, modifier = Modifier.weight(1f))
             action?.let { Row(horizontalArrangement = Arrangement.End, content = it) }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(6.dp))
         Text(body, style = Type.footnote.copy(lineHeight = 19.sp), color = InkSecondary)
     }
 }
 
-/**
- * 可折叠的帮助区：详细技术说明（厂商省电差异、协议字段、过期口径）默认收起，
- * 主区域只留用户此刻要判断的那句话。
- */
 @Composable
 internal fun SettingsHelp(title: String = "帮助与说明", content: @Composable ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable { open = !open }
-                .padding(horizontal = 4.dp, vertical = 12.dp),
+                .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, style = Type.footnote.copy(fontWeight = FontWeight.Medium), color = InkSecondary, modifier = Modifier.weight(1f))
-            Text(if (open) "收起" else "展开", style = Type.caption, color = InkTertiary)
+            Text(if (open) "收起" else "展开", style = Type.caption, color = Accent)
         }
         AnimatedVisibility(visible = open) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Column(Modifier.fillMaxWidth()) {
                 content()
                 Spacer(Modifier.height(6.dp))
             }
@@ -576,15 +551,15 @@ internal fun SettingsParagraph(text: String) {
     )
 }
 
-/** 分段选择（外观模式等），与设置里的 chip 视觉统一。 */
 @Composable
 internal fun SettingsSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val isDark = SubTrackTheme.colors.isDark
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(SegmentBg)
-            .padding(4.dp),
+            .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, label ->
@@ -592,17 +567,22 @@ internal fun SettingsSegmented(options: List<String>, selected: Int, onSelect: (
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (active) Accent else Color.Transparent)
+                    .heightIn(min = 44.dp)
+                    .then(
+                        if (active && !isDark) {
+                            Modifier.nativeShadow(corner = 9.dp, blur = 4.dp, dy = 1.dp, color = 0x16000000)
+                        } else Modifier,
+                    )
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) ElevatedSurface else Color.Transparent)
                     .clickable { onSelect(index) }
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    style = Type.footnote.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
-                    color = if (active) Color.White else InkSecondary,
+                    style = Type.footnote.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                    color = if (active) Ink else InkSecondary,
                     maxLines = 2,
                     textAlign = TextAlign.Center,
                 )
@@ -611,7 +591,6 @@ internal fun SettingsSegmented(options: List<String>, selected: Int, onSelect: (
     }
 }
 
-/** 统一底部弹层：拖拽把手 + 标题 + 单一滚动内容，键盘弹出时整体上移。 */
 @Composable
 internal fun SettingsSheet(
     title: String,
@@ -619,7 +598,6 @@ internal fun SettingsSheet(
     actions: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 弹层打开时，系统返回应先关弹层，而不是退出整页。
     androidx.activity.compose.BackHandler(enabled = true, onBack = onDismiss)
     DismissibleOverlay(onDismiss = onDismiss) {
         Column(
@@ -633,15 +611,14 @@ internal fun SettingsSheet(
                 .padding(horizontal = 20.dp),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(width = 36.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(InkTertiary))
+                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(InkTertiary))
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = Type.title3, color = Ink, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                SettingsTextAction("关闭", onClick = onDismiss)
+                SettingsTextAction("关闭", onClick = onDismiss, tone = Tone.Accent)
             }
             Spacer(Modifier.height(6.dp))
-            // 内容区限高 + 滚动（不用 weight：高度是 wrap 时 weight 会把内容量成 0）。
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -649,7 +626,6 @@ internal fun SettingsSheet(
                     .verticalScroll(rememberScrollState()),
             ) { content() }
             if (actions != null) {
-                // 主/次操作固定在弹层底部：内容再长也不会把"保存"挤出屏幕或被裁掉。
                 Spacer(Modifier.height(10.dp))
                 Column(Modifier.fillMaxWidth()) { actions() }
             }
@@ -658,6 +634,5 @@ internal fun SettingsSheet(
     }
 }
 
-/** 分组内的窄间距。 */
 @Composable
 internal fun SettingsGap(height: Dp = 10.dp) = Spacer(Modifier.height(height))

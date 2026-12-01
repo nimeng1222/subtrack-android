@@ -105,9 +105,13 @@ internal fun SecuritySettingsScreen(
                 )
                 SettingsDivider(withIcon = false)
                 SettingsNavRow(
-                    icon = R.drawable.ic_wifi,
+                    icon = R.drawable.ic_sparkle,
                     title = "管理联网、密钥与连接",
                     status = "在联网与 AI 页",
+                    iconColor = com.subtrack.ui.theme.Indigo,
+                    iconBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(com.subtrack.ui.theme.Indigo, com.subtrack.ui.theme.CyanSoft),
+                    ),
                     tag = "security-open-network",
                     onClick = onOpenNetwork,
                 )

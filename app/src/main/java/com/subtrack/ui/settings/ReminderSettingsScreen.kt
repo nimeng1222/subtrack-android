@@ -38,6 +38,8 @@ import com.subtrack.ui.openNotificationSettings
 import com.subtrack.ui.theme.Accent
 import com.subtrack.ui.theme.Ink
 import com.subtrack.ui.theme.InkSecondary
+import com.subtrack.ui.theme.OnPrimaryAction
+import com.subtrack.ui.theme.PrimaryAction
 import com.subtrack.ui.theme.SegmentBg
 import com.subtrack.ui.theme.Type
 import com.subtrack.ui.theme.Warning
@@ -202,7 +204,7 @@ private fun ReminderHealthRow(
     onFix: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -314,19 +316,19 @@ internal fun ChoiceChip(
 ) {
     Box(
         Modifier
-            // 触控目标 ≥ 48dp（视觉上是 44dp 的 chip，命中区按 48 算）
+            // 触控目标 ≥ 48dp（视觉上是饱满胶囊 chip）
             .heightIn(min = 48.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Accent else SegmentBg)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) PrimaryAction else SegmentBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
+            .padding(horizontal = 15.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = Type.footnote.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-            color = if (selected) androidx.compose.ui.graphics.Color.White else Ink,
+            color = if (selected) OnPrimaryAction else Ink,
             maxLines = 1,
         )
     }

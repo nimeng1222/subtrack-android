@@ -1,9 +1,9 @@
 package com.subtrack.ui.home
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +14,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -25,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,25 +34,22 @@ import com.subtrack.domain.model.Subscription
 import com.subtrack.domain.state.DisplayStateResolver
 import com.subtrack.domain.state.SubscriptionDisplayState
 import com.subtrack.domain.stats.StatsEngine
+import com.subtrack.domain.stats.SubscriptionQuery
 import com.subtrack.ui.components.AmbientBackground
 import com.subtrack.ui.components.BottomFade
-import com.subtrack.ui.components.GlassCard
-import com.subtrack.ui.state.DashboardState
-import com.subtrack.domain.stats.SubscriptionQuery
+import com.subtrack.ui.components.HairlineDivider
 import com.subtrack.ui.state.ListFilter
 import com.subtrack.ui.state.LoadState
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import com.subtrack.ui.theme.Accent
 import com.subtrack.ui.theme.Ink
 import com.subtrack.ui.theme.InkSecondary
-import com.subtrack.ui.theme.SubTrackTheme
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /**
- * 首页（P0-5）。结构按 AC-41~AC-47：
- * 首屏四块（本月将扣 / 预计月均 / 年度 / 待确认）→ 待确认可处理 → 近期到期（最多 5 条）→ 全部订阅（可筛选）。
- *
- * 待确认不是"提醒一下"就完事：AC-42 要求它优先于金额展示，AC-19 要求每条都能就地处理。
+ * 首页（Apple Titanium Editorial 全新架构）：
+ * 紧凑排印顶栏（按需展开搜索）→ 深空钛金总账卡 + 消费光谱条 → 紧凑待确认提示条 →
+ * 横向滑动「即将扣费」倒计时票据 → 下划线排印筛选栏 → 无外框开放式订阅清单 → 悬浮 Dock + 黑白 `+` 球。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,13 +78,14 @@ fun HomeScreen(
     onSnoozePending: (Subscription) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var expandedUpcoming by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
     var showFilter by remember { mutableStateOf(false) }
     var quickFilter by remember { mutableStateOf(ListFilter.ALL) }
 
     val states = remember(subscriptions, today) {
         subscriptions.associateWith { DisplayStateResolver.resolve(it, today, hasPaymentOnDueDate = false) }
     }
+    val activeCount = remember(subscriptions) { subscriptions.count { it.isForecastIncluded } }
     val effectiveCriteria = remember(criteria, query) { criteria.copy(keyword = query) }
     val filtered = remember(subscriptions, effectiveCriteria, quickFilter) {
         val base = SubscriptionQuery.apply(subscriptions, effectiveCriteria)
@@ -104,9 +101,6 @@ fun HomeScreen(
             }
         }
     }
-    // 待确认**不受筛选影响**：它是"待处理事项"，不是浏览列表的一部分。
-    // 如果跟着筛选走，用户筛了个分类后待确认卡会消失，但顶部汇总仍显示"1 项待确认"，
-    // 两边对不上，反而让人以为数据丢了。
     val pending = subscriptions.filter { states[it] is SubscriptionDisplayState.PendingConfirm }
     val upcomingAll = filtered
         .filter { states[it] == SubscriptionDisplayState.Active || states[it] == SubscriptionDisplayState.Trial }
@@ -115,8 +109,8 @@ fun HomeScreen(
             !next.isBefore(today) && ChronoUnit.DAYS.between(today, next) <= 7
         }
         .sortedBy { it.currentChargeDate() }
-    val upcoming = if (expandedUpcoming) upcomingAll else upcomingAll.take(DashboardState.UPCOMING_LIMIT)
-    val rest = filtered.filter { it !in upcomingAll && it !in pending }
+    val showPasses = upcomingAll.isNotEmpty() && query.isBlank() && quickFilter == ListFilter.ALL
+    val listItems = if (showPasses) filtered.filter { it !in pending } else filtered.filter { it !in pending }
 
     AmbientBackground {
         Box(Modifier.fillMaxSize()) {
@@ -127,116 +121,191 @@ fun HomeScreen(
             ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().statusBarsPadding(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 150.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 132.dp),
                 ) {
-                    item { TopActions(onBell = onOpenReminders, onAdd = onAdd) }
-                    item { Spacer(Modifier.height(6.dp)); Title("订阅") }
-                    item { Spacer(Modifier.height(12.dp)); SearchField(query) { query = it } }
+                    item {
+                        HomeHeader(
+                            title = "订阅",
+                            searchActive = searchOpen || query.isNotBlank(),
+                            hasReminderBadge = pending.isNotEmpty() || upcomingAll.isNotEmpty(),
+                            onToggleSearch = {
+                                if (searchOpen && query.isNotBlank()) query = ""
+                                searchOpen = !searchOpen
+                            },
+                            onBell = onOpenReminders,
+                        )
+                    }
 
-                    // AC-46：读取失败/加载中都不能渲染成"数据为空"。
-                    // 失败时给可重试的错误卡；加载中给骨架，绝不先显示 ¥0.00 再跳变。
+                    item {
+                        AnimatedVisibility(visible = searchOpen || query.isNotBlank()) {
+                            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp)) {
+                                SearchField(query) { query = it }
+                            }
+                        }
+                    }
+
                     if (loadState is LoadState.Failed) {
-                        item { Spacer(Modifier.height(16.dp)); ErrorCard(loadState.reason, onRetry) }
+                        item {
+                            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                ErrorCard(loadState.reason, onRetry)
+                            }
+                        }
                     }
                     if (loadState is LoadState.Loading) {
-                        item { Spacer(Modifier.height(16.dp)); LoadingCard() }
+                        item {
+                            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                LoadingCard()
+                            }
+                        }
                     }
 
-                    // 剪贴板识别提示：只在真的解析出金额时出现
                     clipboardDraft?.let { draft ->
                         item {
-                            Spacer(Modifier.height(14.dp))
-                            com.subtrack.ui.clipboard.ClipboardHintCard(
-                                parsed = draft,
-                                onUse = { onUseClipboardDraft(draft) },
-                                onDismiss = onDismissClipboardDraft,
-                            )
+                            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp)) {
+                                com.subtrack.ui.clipboard.ClipboardHintCard(
+                                    parsed = draft,
+                                    onUse = { onUseClipboardDraft(draft) },
+                                    onDismiss = onDismissClipboardDraft,
+                                )
+                            }
                         }
                     }
 
                     if (!notificationsEnabled && !notificationsBannerDismissed) {
                         item {
-                            Spacer(Modifier.height(14.dp))
-                            PermissionBanner(onEnableNotifications, onDismissNotificationsBanner)
-                        }
-                    }
-
-                    // AC-42：待确认优先于金额展示
-                    if (pending.isNotEmpty()) {
-                        item {
-                            Spacer(Modifier.height(14.dp))
-                            PendingSection(
-                                pending = pending,
-                                states = states,
-                                onOpen = onOpen,
-                                onConfirm = onConfirmPending,
-                                onCancel = onCancelPending,
-                                onSnooze = onSnoozePending,
-                                onOpenAll = onOpenReminders,
-                            )
-                        }
-                    }
-
-                    // 只有真正读到数据（Ready 且非空）才渲染金额，否则会是误导性的 ¥0.00
-                    if (loadState is LoadState.Ready && subscriptions.isEmpty()) {
-                        item { Spacer(Modifier.height(16.dp)); EmptyState(onAdd) }
-                    } else if (loadState is LoadState.Ready) {
-                        item { Spacer(Modifier.height(14.dp)); HeroCard(stats, today) }
-                        item {
-                            Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ListFilter.entries.forEach { f ->
-                                    QuickFilterChip(
-                                        f.label,
-                                        quickFilter == f,
-                                        Modifier.padding(end = 8.dp),
-                                    ) { quickFilter = f }
-                                }
-                                Spacer(Modifier.weight(1f))
-                                FilterButton(effectiveCriteria, filtered.size) { showFilter = true }
+                            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp)) {
+                                PermissionBanner(onEnableNotifications, onDismissNotificationsBanner)
                             }
                         }
                     }
 
-                    if (upcoming.isNotEmpty()) {
+                    if (loadState is LoadState.Ready && subscriptions.isEmpty()) {
                         item {
-                            Spacer(Modifier.height(24.dp))
-                            SectionHeaderWithAction(
-                                title = "近期到期",
-                                action = if (upcomingAll.size > DashboardState.UPCOMING_LIMIT) {
-                                    if (expandedUpcoming) "收起" else "查看全部 ${upcomingAll.size}"
-                                } else null,
-                                onAction = { expandedUpcoming = !expandedUpcoming },
-                            )
-                            Spacer(Modifier.height(10.dp))
+                            Box(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                                EmptyState(onAdd)
+                            }
                         }
-                        item { GlassCard(padding = PaddingValues(0.dp)) { Rows(upcoming, today, onOpen) } }
+                    } else if (loadState is LoadState.Ready) {
+                        // 标志性 Apple Titanium 总账主卡
+                        item {
+                            Spacer(Modifier.height(10.dp))
+                            Box(Modifier.padding(horizontal = 20.dp)) {
+                                HeroCard(stats = stats, today = today, activeCount = activeCount)
+                            }
+                        }
                     }
 
-                    // 筛选后没有结果时给明确说明，否则用户会以为数据丢了
+                    // 待确认优先提示（紧凑票据条）
+                    if (pending.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(14.dp))
+                            Box(Modifier.padding(horizontal = 20.dp)) {
+                                PendingSection(
+                                    pending = pending,
+                                    states = states,
+                                    onOpen = onOpen,
+                                    onConfirm = onConfirmPending,
+                                    onCancel = onCancelPending,
+                                    onSnooze = onSnoozePending,
+                                    onOpenAll = onOpenReminders,
+                                )
+                            }
+                        }
+                    }
+
+                    // 横向滑动「即将扣费」倒计时票据（打破纵向列表单调感）
+                    if (showPasses) {
+                        item {
+                            Spacer(Modifier.height(22.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "即将扣费",
+                                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink, letterSpacing = (-0.3).sp),
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "未来 7 天 · ${upcomingAll.size} 笔",
+                                    style = TextStyle(fontSize = 12.sp, color = InkSecondary),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(upcomingAll, key = { it.id }) { sub ->
+                                    UpcomingPassCard(sub = sub, today = today, onClick = { onOpen(sub) })
+                                }
+                            }
+                        }
+                    }
+
+                    // 排印下划线筛选栏
+                    if (loadState is LoadState.Ready && subscriptions.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(22.dp))
+                            EditorialFilterBar(
+                                selected = quickFilter,
+                                onSelect = { quickFilter = it },
+                                criteria = effectiveCriteria,
+                                resultCount = filtered.size,
+                                onOpenFilter = { showFilter = true },
+                            )
+                        }
+                    }
+
                     if (filtered.isEmpty() && subscriptions.isNotEmpty() && loadState is LoadState.Ready) {
                         item {
-                            Spacer(Modifier.height(20.dp))
-                            NoMatchCard(
-                                hasAdvanced = effectiveCriteria.hasAdvancedFilter || query.isNotBlank(),
-                                onReset = {
-                                    onCriteriaChange(com.subtrack.domain.stats.SubscriptionQuery.Criteria())
-                                    query = ""
-                                    quickFilter = ListFilter.ALL
-                                },
-                            )
+                            Box(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                                NoMatchCard(
+                                    hasAdvanced = effectiveCriteria.hasAdvancedFilter || query.isNotBlank() || quickFilter != ListFilter.ALL,
+                                    onReset = {
+                                        onCriteriaChange(SubscriptionQuery.Criteria())
+                                        query = ""
+                                        quickFilter = ListFilter.ALL
+                                    },
+                                )
+                            }
                         }
                     }
 
-                    if (rest.isNotEmpty()) {
+                    // 无外框开放式订阅清单（Direction C 瑞士发丝排印）
+                    if (listItems.isNotEmpty()) {
                         item {
-                            Spacer(Modifier.height(24.dp))
-                            SectionHeaderWithAction("全部订阅 · ${rest.size}", null) {}
                             Spacer(Modifier.height(10.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    when (quickFilter) {
+                                        ListFilter.ALL -> "全部订阅"
+                                        else -> quickFilter.label
+                                    } + " · ${listItems.size}",
+                                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, color = InkSecondary),
+                                )
+                                Spacer(Modifier.weight(1f))
+                                if (effectiveCriteria.hasAdvancedFilter) {
+                                    Text(
+                                        "重置",
+                                        modifier = Modifier.clickable {
+                                            onCriteriaChange(SubscriptionQuery.Criteria())
+                                        },
+                                        style = TextStyle(fontSize = 12.sp, color = Accent, fontWeight = FontWeight.Medium),
+                                    )
+                                }
+                            }
                         }
-                        item { GlassCard(padding = PaddingValues(0.dp)) { Rows(rest, today, onOpen) } }
+                        item {
+                            Rows(list = listItems, states = states, today = today, onOpen = onOpen)
+                            HairlineDivider(Modifier.padding(horizontal = 20.dp))
+                        }
                     }
-                    item { Spacer(Modifier.height(20.dp)) }
+
+                    item { Spacer(Modifier.height(16.dp)) }
                 }
             }
 
@@ -244,9 +313,9 @@ fun HomeScreen(
             FloatingTabBar(
                 selected = 0,
                 onSelect = onSelectTab,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp),
+                onAdd = onAdd,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             )
-            // 筛选面板是模态层，必须画在 Tab 之上，否则底部选项被 Tab 吃掉
             if (showFilter) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     FilterSheet(
@@ -256,21 +325,6 @@ fun HomeScreen(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SectionHeaderWithAction(title: String, action: String?, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = TextStyle(fontSize = 13.sp, color = InkSecondary, fontWeight = FontWeight.Medium))
-        Spacer(Modifier.weight(1f))
-        if (action != null) {
-            Text(
-                action,
-                modifier = Modifier.clickable(onClick = onAction),
-                style = TextStyle(fontSize = 13.sp, color = Accent, fontWeight = FontWeight.Medium),
-            )
         }
     }
 }

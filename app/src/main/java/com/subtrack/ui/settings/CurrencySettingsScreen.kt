@@ -195,7 +195,7 @@ internal fun CurrencySettingsScreen(
                     onToggle = { value -> scope.launch { store.updateNetwork { it.copy(fxAutoEnabled = value) } } },
                 )
                 SettingsDivider(withIcon = false)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Text(
                         if (fetchedAt > 0L) {
                             "数据日期 ${n.fxDate.ifBlank { "未知" }} · ${SettingsSummaries.relativeDayLabel(fetchedAt, nowMillis)} · 来源 ${FxSources.labelOf(n.fxSource)}"
@@ -244,6 +244,7 @@ internal fun CurrencySettingsScreen(
                     placeholder = "留空使用默认公共源",
                     helper = if (dirty) "有未保存的修改" else "保存后只影响之后的刷新",
                     tag = "fx-base-url",
+                    horizontalPadding = 0.dp,
                 )
                 SettingsButton(
                     text = "保存地址",
@@ -323,6 +324,7 @@ private fun FxRateSheet(
             error = error,
             keyboardType = KeyboardType.Decimal,
             tag = "fx-input",
+            horizontalPadding = 0.dp,
         )
         Spacer(Modifier.height(6.dp))
         Text(
